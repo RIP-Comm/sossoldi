@@ -46,6 +46,9 @@ dependencies:
   font_awesome_flutter: ^10.12.0
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
+
   flutter_test:
     sdk: flutter
 
