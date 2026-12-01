@@ -7,6 +7,7 @@ class BankingAuthorizationRequest {
   final String state;
   final String? language;
   final Uri? redirectUri;
+  final bool? transactionsExtendedHistory;
 
   const BankingAuthorizationRequest({
     required this.institution,
@@ -15,6 +16,7 @@ class BankingAuthorizationRequest {
     this.customerType = BankingCustomerType.personal,
     this.language,
     this.redirectUri,
+    this.transactionsExtendedHistory,
   });
 }
 

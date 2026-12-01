@@ -23,6 +23,12 @@ class BankingBackupPolicy {
     } else if (table == bankAccountTable) {
       sanitized[BankAccountFields.ebAccountUid] = null;
       sanitized[BankAccountFields.lastSyncAt] = null;
+      sanitized.remove(BankAccountFields.availableBalance);
+      sanitized.remove(BankAccountFields.availableBalanceReadAt);
+    }
+    if (table == 'bankSyncState') {
+      sanitized['checkpoint'] = null;
+      sanitized['completedAt'] = null;
     }
     return sanitized;
   }
