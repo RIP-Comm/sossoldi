@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
+import 'package:sossoldi/providers/banking_ui_provider.dart';
 import 'package:sossoldi/services/banking/banking_exception.dart';
 import 'package:sossoldi/services/banking/sync/bank_sync_lifecycle.dart';
 import 'package:sossoldi/services/banking/sync/bank_sync_service.dart';
@@ -36,6 +37,7 @@ void bankSyncContract(DatabaseFactory factory) {
       final result = await h.service.syncAccount(1);
       expect(result.completed, isTrue);
       expect(result.warnings, contains('available_balance_used'));
+      expect(bankSyncNeedsAttention(BankSyncSummary([result])), isFalse);
       expect(await h.transactions(), isEmpty);
       expect((await h.state())['checkpoint'], isNull);
       expect((await h.state())['openingMinor'], isNull);
@@ -69,6 +71,7 @@ void bankSyncContract(DatabaseFactory factory) {
       final first = await h.service.syncAccount(1);
       expect(first.status, BankSyncStatus.success);
       expect(first.warnings, contains('available_balance_used'));
+      expect(bankSyncNeedsAttention(BankSyncSummary([first])), isFalse);
       expect(first.inserted, 1);
       expect((await h.state())['openingMinor'], isNull);
       expect((await h.state())['balanceMinor'], isNull);
@@ -95,6 +98,7 @@ void bankSyncContract(DatabaseFactory factory) {
       );
       final legacy = await h.repository.latestResults(1);
       expect(legacy.accounts.single.warnings, ['available_balance_used']);
+      expect(bankSyncNeedsAttention(legacy), isFalse);
 
       h.intercept = null;
       final reconciled = await h.service.syncAccount(1);

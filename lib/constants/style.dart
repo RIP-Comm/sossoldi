@@ -76,7 +76,7 @@ const account3 = Color(0xFF356CA3);
 const account4 = Color(0xFF8ECAE6);
 const account5 = Color(0xFF3E9B12);
 
-//dark colors
+// dark colors
 
 const darkGreen = Color(0xFF31B943);
 const darkRed = Color(0xFFD83131);

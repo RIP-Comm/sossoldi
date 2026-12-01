@@ -68,6 +68,7 @@ flutter:
   assets:
     - assets/
     - assets/images/
+    - assets/images/bank_flags/
   fonts:
     - family: NunitoSans
       fonts:
