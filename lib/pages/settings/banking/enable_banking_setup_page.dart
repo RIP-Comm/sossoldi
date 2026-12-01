@@ -248,6 +248,31 @@ class _EnableBankingSetupPageState
     if (mounted) showSnackBar(context, message: message);
   }
 
+  Future<void> _paste(
+    TextEditingController controller, {
+    required bool secret,
+  }) async {
+    final previous = controller.value;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted ||
+        busy ||
+        (secret && !existing) ||
+        controller.value != previous) {
+      return;
+    }
+    final value = data?.text?.trim();
+    if (value == null || value.isEmpty) return;
+    controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    if (secret) {
+      _privateKeyChanged(value);
+    } else {
+      _changed(value);
+    }
+  }
+
   Future<void> _import() async {
     if (busy) return;
     try {
@@ -608,8 +633,20 @@ class _EnableBankingSetupPageState
             ),
             errorText: issue,
             errorMaxLines: 5,
-            suffixIcon: secret
-                ? IconButton(
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: secret
+                      ? 'Paste private key'
+                      : 'Paste Application ID',
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(_paste(controller, secret: secret)),
+                  icon: const Icon(Icons.content_paste),
+                ),
+                if (secret)
+                  IconButton(
                     tooltip: pemVisible
                         ? 'Hide private key'
                         : 'Show private key',
@@ -617,8 +654,9 @@ class _EnableBankingSetupPageState
                     icon: Icon(
                       pemVisible ? Icons.visibility_off : Icons.visibility,
                     ),
-                  )
-                : null,
+                  ),
+              ],
+            ),
           ),
         ),
       ],
@@ -634,10 +672,11 @@ class _EnableBankingSetupPageState
     const Text(
       'Your credentials are stored securely on this device. Manage your bank connections below.',
     ),
-    Text('Application ID: ${config.appId}'),
-    _button(
+    _copyableText(
+      'Application ID: ${config.appId}',
+      config.appId,
       'Copy Application ID',
-      () => unawaited(_copy(config.appId, 'Application ID copied')),
+      'Application ID copied',
     ),
     Text(
       config.environment == EnableBankingEnvironment.sandbox
@@ -674,17 +713,27 @@ class _EnableBankingSetupPageState
     ],
   );
 
+  Widget _copyableText(
+    String text,
+    String value,
+    String tooltip,
+    String message,
+  ) => Row(
+    children: [
+      Flexible(child: Text(text)),
+      IconButton(
+        tooltip: tooltip,
+        onPressed: busy ? null : () => unawaited(_copy(value, message)),
+        icon: const Icon(Icons.content_copy),
+      ),
+    ],
+  );
+
   Widget _registrationUrl(String label, String url, String copyLabel) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(label, style: Theme.of(context).textTheme.titleSmall),
-      const SizedBox(height: Sizes.xs),
-      Text(url),
-      TextButton(
-        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-        onPressed: busy ? null : () => unawaited(_copy(url, '$label copied')),
-        child: Text(copyLabel),
-      ),
+      _copyableText(url, url, copyLabel, '$label copied'),
     ],
   );
 
@@ -729,9 +778,11 @@ class _EnableBankingSetupPageState
       ),
       if (certificate != null) ...[
         _notice('Your key is ready and saved securely.'),
-        _button(
+        _copyableText(
+          'Public certificate',
+          certificate!,
           'Copy public certificate',
-          () => unawaited(_copy(certificate!, 'Public certificate copied')),
+          'Public certificate copied',
         ),
         _button('Export public certificate', () => unawaited(_export())),
       ],

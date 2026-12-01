@@ -312,7 +312,7 @@ void main() {
         generated.certificatePem,
       );
       await screenshot('setup-registration');
-      await tap(find.text('Copy return address'));
+      await tap(find.byTooltip('Copy return address'));
       expect(
         (await Clipboard.getData(Clipboard.kTextPlain))?.text,
         kEbRelayRedirectUri,

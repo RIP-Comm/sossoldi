@@ -75,16 +75,21 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late EnableBankingKeyMaterial material;
   String? copiedText;
+  String? clipboardText;
   setUpAll(() {
     material = generateEnableBankingKeyMaterial(1024);
   });
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     copiedText = null;
+    clipboardText = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
           if (call.method == 'Clipboard.setData') {
             copiedText = (call.arguments as Map)['text'] as String;
+          }
+          if (call.method == 'Clipboard.getData' && clipboardText != null) {
+            return {'text': clipboardText};
           }
           return null;
         });
@@ -92,10 +97,15 @@ void main() {
   });
   const store = EnableBankingCredentialsStore();
 
-  Future<void> tap(WidgetTester tester, String text) async {
-    await tester.ensureVisible(find.text(text));
+  Future<void> tap(
+    WidgetTester tester,
+    String text, {
+    bool icon = false,
+  }) async {
+    final target = icon ? find.byTooltip(text) : find.text(text);
+    await tester.ensureVisible(target);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(text));
+    await tester.tap(target);
     await tester.pumpAndSettle();
   }
 
@@ -135,19 +145,21 @@ void main() {
       final first = await store.readSetupDraft();
       expect(first!.privateKeyPem, material.privateKeyPem);
       expect(first.certificatePem, material.certificatePem);
-      expect(find.text('Copy public certificate'), findsOneWidget);
+      expect(find.byTooltip('Copy public certificate'), findsOneWidget);
       expect(find.text('Export public certificate'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Open Enable Banking')).dy,
-        lessThan(tester.getTopLeft(find.text('Copy public certificate')).dy),
+        lessThan(
+          tester.getTopLeft(find.byTooltip('Copy public certificate')).dy,
+        ),
       );
       final ordered = [
         find.text('Open Enable Banking'),
-        find.text('Copy return address'),
+        find.byTooltip('Copy return address'),
         find.textContaining('Data protection email:'),
-        find.text('Copy privacy URL'),
-        find.text('Copy terms URL'),
-        find.text('Copy public certificate'),
+        find.byTooltip('Copy privacy URL'),
+        find.byTooltip('Copy terms URL'),
+        find.byTooltip('Copy public certificate'),
         find.text('4. Link your bank account in Enable Banking'),
         find.textContaining('in parentheses after the application name'),
         find.byType(TextField),
@@ -162,13 +174,19 @@ void main() {
       expect(find.text('Continue to registration'), findsNothing);
       expect(find.text('I have my Application ID'), findsNothing);
       const privacyUrl = 'https://sossoldi.com/it/docs/privacy-policy/';
-      await tap(tester, 'Copy privacy URL');
+      await tap(tester, 'Copy privacy URL', icon: true);
       expect(copiedText, privacyUrl);
-      await tap(tester, 'Copy terms URL');
+      await tap(tester, 'Copy terms URL', icon: true);
       expect(copiedText, privacyUrl);
-      await tap(tester, 'Copy return address');
+      final returnAddress = find.text(first.redirectUri);
+      final copyReturnAddress = find.byTooltip('Copy return address');
+      expect(
+        tester.getRect(returnAddress).right,
+        lessThanOrEqualTo(tester.getRect(copyReturnAddress).left),
+      );
+      await tap(tester, 'Copy return address', icon: true);
       expect(copiedText, first.redirectUri);
-      await tap(tester, 'Copy public certificate');
+      await tap(tester, 'Copy public certificate', icon: true);
       final copied = copiedText!;
       expect(copied, material.certificatePem);
       expect(copied, isNot(contains('PRIVATE KEY')));
@@ -194,7 +212,8 @@ void main() {
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       expect(find.text('Previous step'), findsNothing);
       await tester.ensureVisible(find.byType(TextField));
-      await tester.enterText(find.byType(TextField), 'saved-progress');
+      clipboardText = '  saved-progress\n';
+      await tap(tester, 'Paste Application ID', icon: true);
       await tester.pumpAndSettle();
       await pump(tester, generator, _Settings(), id: 'reopened-again');
       expect(
@@ -218,13 +237,18 @@ void main() {
         find.text('Enter your Enable Banking application ID'),
         findsOneWidget,
       );
-      await tester.enterText(find.byType(TextField).first, 'synthetic-app');
-      await tester.enterText(
-        find.byType(TextField).last,
-        material.privateKeyPem,
+      clipboardText = 'synthetic-app';
+      await tap(tester, 'Paste Application ID', icon: true);
+      clipboardText = '  ${material.privateKeyPem}\n';
+      await tap(tester, 'Paste private key', icon: true);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).obscureText,
+        isTrue,
       );
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+      expect(
+        (await store.readSetupDraft())!.privateKeyPem,
+        material.privateKeyPem.trim(),
+      );
       await tap(tester, 'Verify and continue');
       expect(
         find.text('The bank is temporarily unavailable. Try again.'),
@@ -250,7 +274,7 @@ void main() {
         config: config,
       );
       await pump(tester, _Generator(material), _Settings(config));
-      await tap(tester, 'Copy Application ID');
+      await tap(tester, 'Copy Application ID', icon: true);
       expect(copiedText, config.appId);
       expect((await store.readCredentials())!.config.appId, config.appId);
       expect(find.text('Application ID copied'), findsOneWidget);
