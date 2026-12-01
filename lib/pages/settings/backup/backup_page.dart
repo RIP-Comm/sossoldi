@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import 'widgets/backup_option_card.dart';
 
 class BackupPage extends StatelessWidget {
@@ -7,18 +8,19 @@ class BackupPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return BackupOptionsScaffold(
-      title: 'Import/Export',
+      title: l10n.importExport,
       options: [
         BackupOptionCard(
-          title: 'Import data',
-          description: 'Restore a Sossoldi backup or import from Money Manager',
+          title: l10n.importData,
+          description: l10n.importDataDescription,
           icon: Icons.upload_file,
           onTap: () => Navigator.of(context).pushNamed('/backup-import'),
         ),
         BackupOptionCard(
-          title: 'Export data',
-          description: 'Save your data as a database backup or a CSV file',
+          title: l10n.exportData,
+          description: l10n.exportDataDescription,
           icon: Icons.download,
           onTap: () => Navigator.of(context).pushNamed('/backup-export'),
         ),

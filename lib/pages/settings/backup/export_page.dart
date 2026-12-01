@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../services/backup/backup_file_picker.dart';
 import '../../../services/backup/backup_service.dart';
 import '../../../services/database/sossoldi_database.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../ui/snack_bars/snack_bar.dart';
 import 'widgets/backup_option_card.dart';
 
@@ -20,6 +21,7 @@ class _ExportPageState extends State<ExportPage> {
     required String extension,
     required Future<List<int>> Function() export,
   }) async {
+    final l10n = AppLocalizations.of(context)!;
     BackupFilePicker.showLoading(context, 'Exporting data...');
     try {
       final bytes = await export();
@@ -29,18 +31,19 @@ class _ExportPageState extends State<ExportPage> {
     } catch (e) {
       if (!mounted) return;
       BackupFilePicker.hideLoading(context);
-      showSnackBar(context, message: 'Export failed: $e');
+      showSnackBar(context, message: l10n.exportFailed(e.toString()));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return BackupOptionsScaffold(
-      title: 'Export',
+      title: l10n.backupExportTitle,
       options: [
         BackupOptionCard(
-          title: 'Sossoldi database',
-          description: 'Full backup (.db) to restore Sossoldi on any device',
+          title: l10n.backupSossoldiDatabase,
+          description: l10n.backupSossoldiDatabaseDescription,
           icon: Icons.storage,
           onTap: () => _export(
             extension: 'db',
@@ -48,8 +51,8 @@ class _ExportPageState extends State<ExportPage> {
           ),
         ),
         BackupOptionCard(
-          title: 'Sossoldi CSV',
-          description: 'All your data as a CSV file',
+          title: l10n.backupSossoldiCsv,
+          description: l10n.backupSossoldiCsvDescription,
           icon: Icons.description,
           onTap: () => _export(
             extension: 'csv',

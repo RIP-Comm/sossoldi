@@ -6,6 +6,7 @@ import 'package:flutter_phoenix/flutter_phoenix.dart';
 import '../../../services/backup/backup_file_picker.dart';
 import '../../../services/backup/backup_service.dart';
 import '../../../services/database/sossoldi_database.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../ui/snack_bars/snack_bar.dart';
 import 'widgets/backup_option_card.dart';
 
@@ -18,23 +19,20 @@ class ImportPage extends StatefulWidget {
 
 class _ImportPageState extends State<ImportPage> {
   Future<bool> _confirmOverwrite() async {
+    final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Warning: Data Overwrite'),
-        content: const Text(
-          'Importing this file will permanently replace your existing data. '
-          'This action cannot be undone. Ensure you have a backup before '
-          'proceeding.',
-        ),
+        title: Text(l10n.warningOverwrite),
+        content: Text(l10n.warningOverwriteContent),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Proceed with Import'),
+            child: Text(l10n.proceedImport),
           ),
         ],
       ),
@@ -48,6 +46,7 @@ class _ImportPageState extends State<ImportPage> {
     List<String>? extensions,
     required Future<String> Function(File file) import,
   }) async {
+    final l10n = AppLocalizations.of(context)!;
     if (!await _confirmOverwrite() || !mounted) return;
     final file = await BackupFilePicker.pickFile(
       context,
@@ -65,7 +64,7 @@ class _ImportPageState extends State<ImportPage> {
     } catch (e) {
       if (!mounted) return;
       BackupFilePicker.hideLoading(context);
-      showSnackBar(context, message: 'Import failed: $e');
+      showSnackBar(context, message: l10n.errorOccurred(e.toString()));
     }
   }
 
@@ -88,26 +87,26 @@ class _ImportPageState extends State<ImportPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return BackupOptionsScaffold(
-      title: 'Import',
+      title: l10n.backupImportTitle,
       options: [
         BackupOptionCard(
-          title: 'From Money Manager',
-          description:
-              'Excel (.xlsx) or CSV export of Money Manager, in English',
+          title: l10n.backupFromMoneyManager,
+          description: l10n.backupFromMoneyManagerDescription,
           icon: Icons.savings,
           onTap: () =>
               _import(extensions: ['xlsx', 'csv'], import: _importMoneyManager),
         ),
         BackupOptionCard(
-          title: 'From Sossoldi CSV',
-          description: 'CSV file exported from Sossoldi',
+          title: l10n.backupFromSossoldiCsv,
+          description: l10n.backupFromSossoldiCsvDescription,
           icon: Icons.description,
           onTap: () => _import(extensions: ['csv'], import: _importSossoldiCsv),
         ),
         BackupOptionCard(
-          title: 'From Sossoldi database',
-          description: 'Database backup (.db) exported from Sossoldi',
+          title: l10n.backupFromSossoldiDatabase,
+          description: l10n.backupFromSossoldiDatabaseDescription,
           icon: Icons.storage,
           onTap: () => _import(import: _importSossoldiDatabase),
         ),

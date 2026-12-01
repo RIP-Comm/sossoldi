@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../ui/snack_bars/snack_bar.dart';
 import '../../ui/device.dart';
 
@@ -33,7 +34,10 @@ class BackupFilePicker {
     bool permissionGranted = await _requestStoragePermission();
     if (!permissionGranted) {
       if (context.mounted) {
-        showSnackBar(context, message: 'Storage permission is required');
+        showSnackBar(
+          context,
+          message: AppLocalizations.of(context)!.storagePermissionRequired,
+        );
       }
       return null;
     }
@@ -50,7 +54,10 @@ class BackupFilePicker {
       }
     } catch (e) {
       if (context.mounted) {
-        showSnackBar(context, message: 'Error picking file: ${e.toString()}');
+        showSnackBar(
+          context,
+          message: AppLocalizations.of(context)!.errorPickingFile(e.toString()),
+        );
       }
     }
     return null;
@@ -82,11 +89,17 @@ class BackupFilePicker {
       }
 
       if (context.mounted) {
-        showSnackBar(context, message: 'File saved: $fileName');
+        showSnackBar(
+          context,
+          message: AppLocalizations.of(context)!.fileSavedTo(path),
+        );
       }
     } catch (e) {
       if (context.mounted) {
-        showSnackBar(context, message: 'Cannot save the file: $e');
+        showSnackBar(
+          context,
+          message: AppLocalizations.of(context)!.errorOccurred(e.toString()),
+        );
       }
     }
   }
@@ -141,7 +154,7 @@ class BackupFilePicker {
       barrierDismissible: false,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Success'),
+          title: Text(AppLocalizations.of(context)!.success),
           content: Text(message),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Sizes.borderRadius),
@@ -149,7 +162,7 @@ class BackupFilePicker {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
+              child: Text(AppLocalizations.of(context)!.ok),
             ),
           ],
         );
