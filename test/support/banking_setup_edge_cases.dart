@@ -165,7 +165,7 @@ Map<String, Future<void> Function(WidgetTester)> uiAuditCases(
         await auditTap(t, 'Clear credentials');
         await auditTap(t, 'Clear');
         expect(await store.readCredentials(), isNull);
-        expect(find.text('First-time setup'), findsOneWidget);
+        expect(find.text('Set up Enable Banking'), findsOneWidget);
       },
   'UI02 old page writes never overwrite newer page progress': (t) async {
     final store = DelayedDraftStore();

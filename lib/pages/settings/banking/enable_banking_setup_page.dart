@@ -14,6 +14,7 @@ import 'widgets/confirm_clear_credentials_dialog.dart';
 import 'widgets/confirm_regenerate_key_dialog.dart';
 
 const _applicationsUrl = 'https://enablebanking.com/cp/applications';
+const _privacyPolicyUrl = 'https://sossoldi.com/it/docs/privacy-policy/';
 
 // Hidden single-line text fields remove pasted newlines, so reconstruct the PEM envelope before signing or saving its unchanged base64 payload.
 String _restorePrivateKeyPem(String value) {
@@ -44,7 +45,6 @@ class _EnableBankingSetupPageState
   final appId = TextEditingController();
   final pem = TextEditingController();
   final redirect = TextEditingController(text: kEbRelayRedirectUri);
-  final scroll = ScrollController();
   late final store = ref.read(enableBankingCredentialsStoreProvider);
   Future<void> writes = Future.value();
   late int setupRevision;
@@ -53,7 +53,6 @@ class _EnableBankingSetupPageState
   final redirectField = GlobalKey();
   final appFocus = FocusNode();
   final keyFocus = FocusNode();
-  int step = 0;
   bool existing = false;
   bool loading = true;
   bool loadFailed = false;
@@ -64,6 +63,7 @@ class _EnableBankingSetupPageState
   String? draftKey;
   String? certificate;
   String? error;
+  String? verificationError;
   String? appError;
   String? keyError;
   String? redirectError;
@@ -82,7 +82,6 @@ class _EnableBankingSetupPageState
     appId.dispose();
     pem.dispose();
     redirect.dispose();
-    scroll.dispose();
     super.dispose();
   }
 
@@ -98,7 +97,6 @@ class _EnableBankingSetupPageState
         verifiedConfig = config;
         loadFailed = false;
         if (draft != null) {
-          step = draft.step;
           existing = draft.existingCredentials;
           appId.text = draft.appId;
           redirect.text = draft.redirectUri;
@@ -121,8 +119,7 @@ class _EnableBankingSetupPageState
     }
   }
 
-  EnableBankingSetupDraft _snapshot({int? nextStep}) => EnableBankingSetupDraft(
-    step: nextStep ?? step,
+  EnableBankingSetupDraft _snapshot() => EnableBankingSetupDraft(
     existingCredentials: existing,
     appId: appId.text.trim(),
     redirectUri: redirect.text.trim(),
@@ -132,9 +129,9 @@ class _EnableBankingSetupPageState
     certificatePem: pem.text.trim().isEmpty ? certificate : null,
   );
 
-  /// Serialize writes so a slower keystroke write cannot overwrite a later step or regenerated key.
-  Future<bool> _persist({int? nextStep}) async {
-    final snapshot = _snapshot(nextStep: nextStep);
+  /// Serialize writes so a slower keystroke write cannot overwrite a regenerated key.
+  Future<bool> _persist() async {
+    final snapshot = _snapshot();
     final revision = setupRevision;
     final operation = store.saveSetupDraftIfCurrent(snapshot, revision);
     writes = operation.then<void>((_) {}).catchError((Object _) {});
@@ -162,23 +159,20 @@ class _EnableBankingSetupPageState
       appError = null;
       keyError = null;
       redirectError = null;
+      verificationError = null;
     });
     unawaited(_persist());
   }
 
-  Future<void> _go(int target) async {
-    if (busy) return;
-    setState(() => busy = true);
-    final saved = await _persist(nextStep: target);
-    if (!mounted) return;
+  void _useExistingCredentials(bool value) {
     setState(() {
-      busy = false;
-      if (saved) {
-        step = target;
-        error = null;
-      }
+      existing = value;
+      verificationError = null;
+      appError = null;
+      keyError = null;
+      redirectError = null;
     });
-    if (saved && scroll.hasClients) scroll.jumpTo(0);
+    unawaited(_persist());
   }
 
   Future<void> _generate() async {
@@ -195,6 +189,8 @@ class _EnableBankingSetupPageState
     setState(() {
       busy = true;
       error = null;
+      keyError = null;
+      verificationError = null;
     });
     try {
       final material = await ref
@@ -298,6 +294,7 @@ class _EnableBankingSetupPageState
     if (busy) return;
     setState(() {
       error = null;
+      verificationError = null;
       appError = null;
       keyError = null;
       redirectError = null;
@@ -311,10 +308,11 @@ class _EnableBankingSetupPageState
         ? draftKey
         : _restorePrivateKeyPem(pem.text);
     if (!mounted) return;
-    if (key == null || key.isEmpty) {
+    if (key == null || key.isEmpty || (!existing && certificate == null)) {
       setState(
-        () => keyError =
-            'Enter or import the private key matching your application',
+        () => keyError = existing
+            ? 'Enter or import the private key matching your application'
+            : 'Generate a key and public certificate for your application',
       );
       _focusError(keyField, existing ? keyFocus : null);
       return;
@@ -360,7 +358,9 @@ class _EnableBankingSetupPageState
       );
       final failure = container.read(enableBankingSettingsProvider).error;
       if (failure != null) {
-        if (mounted) setState(() => error = bankingErrorMessage(failure));
+        if (mounted) {
+          setState(() => verificationError = bankingErrorMessage(failure));
+        }
         return;
       }
       if (store.setupRevision != attemptRevision ||
@@ -390,7 +390,9 @@ class _EnableBankingSetupPageState
       showSnackBar(context, message: 'Credentials verified and saved');
       await Navigator.of(context).pushNamed('/connect-bank');
     } catch (failure) {
-      if (mounted) setState(() => error = bankingErrorMessage(failure));
+      if (mounted) {
+        setState(() => verificationError = bankingErrorMessage(failure));
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -411,8 +413,8 @@ class _EnableBankingSetupPageState
     if (!mounted) return;
     setState(() {
       editing = true;
+      verificationError = null;
       if (draft == null) {
-        step = 0;
         existing = false;
         draftKey = null;
         certificate = null;
@@ -450,7 +452,6 @@ class _EnableBankingSetupPageState
       if (!mounted) return;
       setupRevision = store.beginSetupEditing();
       setState(() {
-        step = 0;
         existing = false;
         draftKey = null;
         certificate = null;
@@ -458,6 +459,7 @@ class _EnableBankingSetupPageState
         pem.clear();
         redirect.text = kEbRelayRedirectUri;
         error = null;
+        verificationError = null;
       });
       ref.invalidate(enableBankingSettingsProvider);
       await _load();
@@ -491,7 +493,6 @@ class _EnableBankingSetupPageState
       loadFailed = false;
       editing = false;
       verifiedConfig = null;
-      step = 0;
       existing = false;
       draftKey = null;
       certificate = null;
@@ -499,6 +500,7 @@ class _EnableBankingSetupPageState
       pem.clear();
       redirect.text = kEbRelayRedirectUri;
       error = null;
+      verificationError = null;
     });
   }
 
@@ -601,6 +603,9 @@ class _EnableBankingSetupPageState
           onChanged: secret ? _privateKeyChanged : _changed,
           decoration: InputDecoration(
             hintText: label,
+            hintStyle: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
             errorText: issue,
             errorMaxLines: 5,
             suffixIcon: secret
@@ -669,150 +674,141 @@ class _EnableBankingSetupPageState
     ],
   );
 
-  List<Widget> _stepContents() => switch (step) {
-    0 => [
-      _heading('Connect your bank with Enable Banking'),
+  Widget _registrationUrl(String label, String url, String copyLabel) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height: Sizes.xs),
+      Text(url),
+      TextButton(
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+        onPressed: busy ? null : () => unawaited(_copy(url, '$label copied')),
+        child: Text(copyLabel),
+      ),
+    ],
+  );
+
+  List<Widget> _newApplication() => [
+    _section('1. Open Enable Banking', [
       _description(
-        'You will need an Enable Banking application and a browser to register it. Sossoldi guides you through the setup, then lets you choose your bank.',
+        'Sign in with your personal email. In API applications, choose Production and select Generate outside the browser and import public certificate.',
+      ),
+      _button('Open Enable Banking', () => unawaited(_portal()), primary: true),
+    ]),
+    _section('2. Fill in the application details', [
+      _description('Application name: enter a name you will recognize.'),
+      _registrationUrl(
+        'Allowed redirect URL',
+        redirect.text,
+        'Copy return address',
       ),
       _description(
-        'Your private key stays in secure storage on this device. Only the public certificate is exported. You can leave and resume this setup.',
+        'Application description: describe how you will use Sossoldi to view your accounts and transactions.',
       ),
-      _button('First-time setup', () {
-        existing = false;
-        unawaited(_go(1));
-      }, primary: true),
-      _button('I already have credentials', () {
-        existing = true;
-        unawaited(_go(3));
-      }),
-    ],
-    1 => [
-      _heading('Prepare your key'),
-      _section('Private key & public certificate', [
-        _description(
-          'Generate a private key and its public certificate. Sossoldi keeps them together so you can resume setup without generating another key.',
-        ),
-        if (certificate != null)
-          _notice('Your key is ready and saved securely.'),
-        _button(
-          certificate == null
-              ? 'Generate key & certificate'
-              : 'Generate a replacement key',
-          () => unawaited(_generate()),
-          primary: certificate == null,
-        ),
-      ]),
-      if (certificate != null)
-        _button(
-          'Continue to registration',
-          () => unawaited(_go(2)),
-          primary: true,
-        ),
-    ],
-    2 => [
-      _heading('Register your application'),
-      _section('1. Open Enable Banking', [
-        _description('Open Enable Banking and create your application.'),
-        _description(
-          'Your progress is saved before opening the browser. Return here when registration is complete.',
-        ),
-        _button('Open Enable Banking', () => unawaited(_portal())),
-      ]),
-      _section('2. Public certificate', [
-        _description(
-          'Copy the public certificate into Enable Banking, or export it as a file to upload.',
-        ),
-        if (certificate != null)
-          _button(
-            'Copy public certificate',
-            () => unawaited(_copy(certificate!, 'Public certificate copied')),
-          ),
-        if (certificate != null)
-          _button('Export public certificate', () => unawaited(_export())),
-      ]),
-      _section('3. Return address', [
-        _description('Register this return address in Enable Banking.'),
-        SelectableText(
-          redirect.text,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        _button(
-          'Copy return address',
-          () => unawaited(_copy(redirect.text, 'Return address copied')),
-        ),
-      ]),
-      _section('4. Application ID', [
-        _description(
-          'Copy the Application ID from Enable Banking and return to Sossoldi.',
-        ),
-      ]),
+      _description('Data protection email: enter your personal email address.'),
+      _registrationUrl(
+        'Privacy policy URL',
+        _privacyPolicyUrl,
+        'Copy privacy URL',
+      ),
+      _registrationUrl('Terms URL', _privacyPolicyUrl, 'Copy terms URL'),
+      _description('This address currently hosts the Sossoldi privacy notice.'),
+      if (redirectError != null) _notice(redirectError!, key: redirectField),
+    ]),
+    _section('3. Add the public certificate', [
+      _description(
+        'Generate your key and certificate here. Upload the public certificate in Enable Banking, then select Register. Your private key stays on this device.',
+      ),
+      if (keyError != null) _notice(keyError!, key: keyField),
       _button(
-        'I have my Application ID',
-        () => unawaited(_go(3)),
-        primary: true,
+        certificate == null
+            ? 'Generate key & certificate'
+            : 'Generate a replacement key',
+        () => unawaited(_generate()),
+        primary: certificate == null,
       ),
-    ],
-    _ => [
-      _heading('Verify your credentials'),
+      if (certificate != null) ...[
+        _notice('Your key is ready and saved securely.'),
+        _button(
+          'Copy public certificate',
+          () => unawaited(_copy(certificate!, 'Public certificate copied')),
+        ),
+        _button('Export public certificate', () => unawaited(_export())),
+      ],
+    ]),
+    _section('4. Link your bank account in Enable Banking', [
       _description(
-        existing
-            ? 'Enter the Application ID and matching private key from your existing application.'
-            : 'Enter the Application ID from Enable Banking. Your generated key is already saved.',
+        'In the Control Panel, find your new application and select Activate by linking accounts. Choose your bank and authorize access to your own account. Once the application is Active, return to Sossoldi.',
+      ),
+    ]),
+    _section('5. Enter the Application ID', [
+      _description(
+        'In Enable Banking, the Application ID appears in parentheses after the application name. Copy only the ID inside the parentheses.',
       ),
       _input(appId, 'Application ID', issue: appError),
-      if (existing) ...[
-        _input(pem, 'Private key (PEM)', issue: keyError, secret: true),
-        if (draftKey != null && pem.text.isEmpty)
-          const Text(
-            'A private key is already saved for this setup. Leave this field empty to use it.',
-          ),
-        _button('Import private key from file', () => unawaited(_import())),
-      ] else if (keyError != null)
-        _notice(keyError!, key: keyField),
-      if (existing)
-        _section('Registered return address', [
-          _description(
-            'Choose the exact address registered in Enable Banking. The environment is detected when your credentials are verified.',
-          ),
-          DropdownButtonFormField<String>(
-            key: redirectField,
-            initialValue:
-                {kEbRedirectUri, kEbRelayRedirectUri}.contains(redirect.text)
-                ? redirect.text
-                : kEbRelayRedirectUri,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: 'Registered return address',
-              errorText: redirectError,
-              errorMaxLines: 5,
-            ),
-            items: const [
-              DropdownMenuItem(
-                value: kEbRelayRedirectUri,
-                child: Text('HTTPS return page'),
-              ),
-              DropdownMenuItem(
-                value: kEbRedirectUri,
-                child: Text('Direct app link'),
-              ),
-            ],
-            onChanged: busy
-                ? null
-                : (value) {
-                    redirect.text = value!;
-                    _changed(value);
-                  },
-          ),
-        ]),
-      if (!existing && redirectError != null)
-        _notice(redirectError!, key: redirectField),
-      _description(
-        'Verification needs an internet connection. If it fails, your progress and any previously verified credentials are kept.',
+    ]),
+  ];
+
+  List<Widget> _existingApplication() => [
+    _description(
+      'Enter the Application ID shown in parentheses after your application name in Enable Banking, and the matching private key.',
+    ),
+    _input(appId, 'Application ID', issue: appError),
+    _input(pem, 'Private key (PEM)', issue: keyError, secret: true),
+    if (draftKey != null && pem.text.isEmpty)
+      const Text(
+        'A private key is already saved for this setup. Leave this field empty to use it.',
       ),
-      _button('Verify and continue', () => unawaited(_verify()), primary: true),
-    ],
-  };
+    _button('Import private key from file', () => unawaited(_import())),
+    _section('Registered return address', [
+      _description(
+        'Choose the exact address registered in Enable Banking. The environment is detected when your credentials are verified.',
+      ),
+      DropdownButtonFormField<String>(
+        key: redirectField,
+        initialValue:
+            {kEbRedirectUri, kEbRelayRedirectUri}.contains(redirect.text)
+            ? redirect.text
+            : kEbRelayRedirectUri,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: 'Registered return address',
+          errorText: redirectError,
+          errorMaxLines: 5,
+        ),
+        items: const [
+          DropdownMenuItem(
+            value: kEbRelayRedirectUri,
+            child: Text('HTTPS return page'),
+          ),
+          DropdownMenuItem(
+            value: kEbRedirectUri,
+            child: Text('Direct app link'),
+          ),
+        ],
+        onChanged: busy
+            ? null
+            : (value) {
+                redirect.text = value!;
+                _changed(value);
+              },
+      ),
+    ]),
+  ];
+
+  List<Widget> _setupContents() => [
+    _heading(existing ? 'Use existing credentials' : 'Set up Enable Banking'),
+    if (existing)
+      _button('Set up a new application', () => _useExistingCredentials(false))
+    else
+      _button(
+        'I already have credentials',
+        () => _useExistingCredentials(true),
+      ),
+    if (existing) ..._existingApplication() else ..._newApplication(),
+    if (verificationError != null) _notice(verificationError!),
+    _button('Verify and continue', () => unawaited(_verify()), primary: true),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -825,49 +821,21 @@ class _EnableBankingSetupPageState
         leading: IconButton(
           tooltip: 'Back',
           icon: const Icon(Icons.arrow_back_ios_new),
-          onPressed: busy
-              ? null
-              : () {
-                  if (!summary && step > 0) {
-                    unawaited(_go(step == 3 && existing ? 0 : step - 1));
-                  } else {
-                    Navigator.pop(context);
-                  }
-                },
+          onPressed: busy ? null : () => Navigator.pop(context),
         ),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
-              controller: scroll,
               padding: const EdgeInsets.all(Sizes.lg),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!summary) ...[
-                    Semantics(
-                      liveRegion: true,
-                      header: true,
-                      child: Text(
-                        'Step ${step + 1} of 4 · ${const ['Preparation', 'Key', 'Registration', 'Verification'][step]}',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    LinearProgressIndicator(
-                      value: (step + 1) / 4,
-                      semanticsLabel: 'Setup progress',
-                    ),
-                    const SizedBox(height: 24),
-                  ],
                   if (busy) ...[
                     const LinearProgressIndicator(
                       semanticsLabel: 'Please wait',
                     ),
-                    _notice(
-                      step == 1
-                          ? 'Generating and saving your key. This may take a minute.'
-                          : 'Please wait…',
-                    ),
+                    _notice('Please wait…'),
                   ],
                   if (error != null) _notice(error!),
                   if (loadFailed)
@@ -886,7 +854,7 @@ class _EnableBankingSetupPageState
                           ? <Widget>[]
                           : summary
                           ? _summary(config)
-                          : _stepContents())
+                          : _setupContents())
                     Padding(
                       padding: const EdgeInsets.only(bottom: 20),
                       child: child,

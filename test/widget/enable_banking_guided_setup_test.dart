@@ -130,26 +130,42 @@ void main() {
     (tester) async {
       final generator = _Generator(material);
       await pump(tester, generator, _Settings());
-      await tap(tester, 'First-time setup');
       await tap(tester, 'Generate key & certificate');
       expect(generator.calls, 1);
       final first = await store.readSetupDraft();
       expect(first!.privateKeyPem, material.privateKeyPem);
       expect(first.certificatePem, material.certificatePem);
-      expect(find.text('Copy public certificate'), findsNothing);
-      expect(find.text('Export public certificate'), findsNothing);
-      expect(find.text('Previous step'), findsNothing);
-      await tap(tester, 'Continue to registration');
       expect(find.text('Copy public certificate'), findsOneWidget);
       expect(find.text('Export public certificate'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Open Enable Banking')).dy,
         lessThan(tester.getTopLeft(find.text('Copy public certificate')).dy),
       );
-      expect(
-        tester.getTopLeft(find.text('Copy public certificate')).dy,
-        lessThan(tester.getTopLeft(find.text('Copy return address')).dy),
-      );
+      final ordered = [
+        find.text('Open Enable Banking'),
+        find.text('Copy return address'),
+        find.textContaining('Data protection email:'),
+        find.text('Copy privacy URL'),
+        find.text('Copy terms URL'),
+        find.text('Copy public certificate'),
+        find.text('4. Link your bank account in Enable Banking'),
+        find.textContaining('in parentheses after the application name'),
+        find.byType(TextField),
+        find.text('Verify and continue'),
+      ];
+      for (var index = 1; index < ordered.length; index++) {
+        expect(
+          tester.getTopLeft(ordered[index - 1]).dy,
+          lessThan(tester.getTopLeft(ordered[index]).dy),
+        );
+      }
+      expect(find.text('Continue to registration'), findsNothing);
+      expect(find.text('I have my Application ID'), findsNothing);
+      const privacyUrl = 'https://sossoldi.com/it/docs/privacy-policy/';
+      await tap(tester, 'Copy privacy URL');
+      expect(copiedText, privacyUrl);
+      await tap(tester, 'Copy terms URL');
+      expect(copiedText, privacyUrl);
       await tap(tester, 'Copy return address');
       expect(copiedText, first.redirectUri);
       await tap(tester, 'Copy public certificate');
@@ -168,16 +184,16 @@ void main() {
       );
       expect(find.textContaining('You can export it again'), findsOneWidget);
       await pump(tester, generator, _Settings(), id: 'reopened');
-      expect(find.text('Register your application'), findsOneWidget);
+      expect(find.text('Set up Enable Banking'), findsOneWidget);
       expect(generator.calls, 1);
       expect(
         (await store.readSetupDraft())!.privateKeyPem,
         first.privateKeyPem,
       );
-      await tap(tester, 'I have my Application ID');
       expect(find.text('Advanced options'), findsNothing);
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       expect(find.text('Previous step'), findsNothing);
+      await tester.ensureVisible(find.byType(TextField));
       await tester.enterText(find.byType(TextField), 'saved-progress');
       await tester.pumpAndSettle();
       await pump(tester, generator, _Settings(), id: 'reopened-again');
@@ -282,7 +298,7 @@ void main() {
       );
       await tap(tester, 'Restart unfinished setup');
       await tap(tester, 'Restart');
-      expect(find.text('First-time setup'), findsOneWidget);
+      expect(find.text('Set up Enable Banking'), findsOneWidget);
       expect(await store.readSetupDraft(), isNull);
     },
   );
@@ -292,17 +308,12 @@ void main() {
     (tester) async {
       final generator = _Generator(material);
       await pump(tester, generator, _Settings());
-      await tap(tester, 'First-time setup');
       await tap(tester, 'Generate key & certificate');
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
       await tap(tester, 'I already have credentials');
       await tester.enterText(find.byType(TextField).last, 'replacement-key');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
-      await tap(tester, 'First-time setup');
+      await tap(tester, 'Set up a new application');
       expect((await store.readSetupDraft())!.certificatePem, isNull);
       expect(find.text('Export public certificate'), findsNothing);
       expect(find.text('Continue to registration'), findsNothing);
@@ -313,7 +324,7 @@ void main() {
   for (final dark in [false, true]) {
     for (final scale in [1.0, 2.0, 3.2]) {
       testWidgets(
-        'all wizard steps accessible in ${dark ? "dark" : "light"} at $scale',
+        'both credential modes and legacy drafts are accessible in ${dark ? "dark" : "light"} at $scale',
         (tester) async {
           tester.view.physicalSize = const Size(320, 700);
           tester.view.devicePixelRatio = 1;

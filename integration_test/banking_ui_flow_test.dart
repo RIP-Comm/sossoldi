@@ -294,16 +294,15 @@ void main() {
       await tap(find.byIcon(Icons.settings));
       await tap(find.text('Bank sync').last);
       await screenshot('setup-preparation');
-      await tap(find.text('First-time setup'));
       await tap(find.text('Generate key & certificate'));
       final generated = await store.readSetupDraft();
       expect(generated?.privateKeyPem, isNotNull);
       expect(generated?.certificatePem, contains('BEGIN CERTIFICATE'));
       await screenshot('setup-key-ready');
-      Navigator.of(tester.element(find.text('Prepare your key'))).pop();
+      Navigator.of(tester.element(find.text('Set up Enable Banking'))).pop();
       await tester.pumpAndSettle();
       await tap(find.text('Bank sync').last);
-      await until(find.text('Prepare your key'));
+      await until(find.text('Set up Enable Banking'));
       expect(
         (await store.readSetupDraft())?.privateKeyPem,
         generated!.privateKeyPem,
@@ -312,14 +311,12 @@ void main() {
         (await store.readSetupDraft())?.certificatePem,
         generated.certificatePem,
       );
-      await tap(find.text('Continue to registration'));
       await screenshot('setup-registration');
       await tap(find.text('Copy return address'));
       expect(
         (await Clipboard.getData(Clipboard.kTextPlain))?.text,
         kEbRelayRedirectUri,
       );
-      await tap(find.text('I have my Application ID'));
       await tap(find.text('Verify and continue'));
       await until(find.text('Enter your Enable Banking application ID'));
       await tester.enterText(find.byType(TextField).first, 'qa-app');
