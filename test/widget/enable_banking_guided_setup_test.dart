@@ -156,7 +156,7 @@ void main() {
       final ordered = [
         find.text('Open Enable Banking'),
         find.byTooltip('Copy return address'),
-        find.textContaining('Data protection email:'),
+        find.text('Data protection email'),
         find.byTooltip('Copy privacy URL'),
         find.byTooltip('Copy terms URL'),
         find.byTooltip('Copy public certificate'),
@@ -184,6 +184,17 @@ void main() {
         tester.getRect(returnAddress).right,
         lessThanOrEqualTo(tester.getRect(copyReturnAddress).left),
       );
+      final copyRightEdge = tester.getRect(copyReturnAddress).right;
+      final labelLeftEdge = tester
+          .getRect(find.text('Allowed redirect URL'))
+          .left;
+      for (final (label, tooltip) in [
+        ('Privacy policy URL', 'Copy privacy URL'),
+        ('Terms URL', 'Copy terms URL'),
+      ]) {
+        expect(tester.getRect(find.text(label)).left, labelLeftEdge);
+        expect(tester.getRect(find.byTooltip(tooltip)).right, copyRightEdge);
+      }
       await tap(tester, 'Copy return address', icon: true);
       expect(copiedText, first.redirectUri);
       await tap(tester, 'Copy public certificate', icon: true);
@@ -232,6 +243,10 @@ void main() {
       final generator = _Generator(material);
       await pump(tester, generator, settings);
       await tap(tester, 'I already have credentials');
+      expect(
+        tester.getRect(find.byTooltip('Paste private key')).right,
+        tester.getRect(find.byTooltip('Paste Application ID')).right,
+      );
       await tap(tester, 'Verify and continue');
       expect(
         find.text('Enter your Enable Banking application ID'),

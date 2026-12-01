@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../providers/banking_ui_provider.dart';
 import '../../../ui/device.dart';
 import '../../../ui/snack_bars/snack_bar.dart';
+import '../../../ui/widgets/default_container.dart';
 import 'helpers/enable_banking_certificate_file_picker.dart';
 import 'helpers/pem_file_picker.dart';
 import 'widgets/confirm_clear_credentials_dialog.dart';
@@ -558,14 +559,37 @@ class _EnableBankingSetupPageState
     );
   }
 
-  Widget _button(String label, VoidCallback action, {bool primary = false}) {
-    final child = Text(label, textAlign: TextAlign.center);
+  Widget _button(
+    String label,
+    VoidCallback action, {
+    bool primary = false,
+    IconData? icon,
+  }) {
+    final theme = Theme.of(context);
     final style = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: Sizes.lg, vertical: Sizes.md),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Sizes.borderRadius),
+        ),
+      ),
       foregroundColor: primary
           ? null
-          : WidgetStatePropertyAll(Theme.of(context).colorScheme.onSurface),
+          : WidgetStatePropertyAll(theme.colorScheme.onSurface),
+      side: primary ? null : WidgetStatePropertyAll(_separator),
     );
+    final child = icon == null
+        ? Text(label, textAlign: TextAlign.center)
+        : Row(
+            spacing: Sizes.md,
+            children: [
+              Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
+              Icon(icon, size: 20),
+            ],
+          );
     return SizedBox(
       width: double.infinity,
       child: primary
@@ -581,6 +605,36 @@ class _EnableBankingSetupPageState
             ),
     );
   }
+
+  BorderSide get _separator => BorderSide(
+    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.16),
+  );
+
+  Widget _divider() =>
+      Divider(height: 1, thickness: 1, color: _separator.color);
+
+  Widget _modeAction() => TextButton(
+    onPressed: busy ? null : () => _useExistingCredentials(!existing),
+    style: TextButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      padding: const EdgeInsets.symmetric(vertical: Sizes.sm),
+      foregroundColor: Theme.of(context).colorScheme.primary,
+    ),
+    child: Row(
+      spacing: Sizes.md,
+      children: [
+        Expanded(
+          child: Text(
+            existing
+                ? 'Set up a new application'
+                : 'I already have credentials',
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+        ),
+        const Icon(Icons.chevron_right, size: 20),
+      ],
+    ),
+  );
 
   Widget _notice(String text, {Key? key}) => Semantics(
     key: key,
@@ -599,23 +653,16 @@ class _EnableBankingSetupPageState
     String label, {
     String? issue,
     bool secret = false,
-  }) => Container(
-    padding: const EdgeInsets.symmetric(
-      horizontal: Sizes.lg,
-      vertical: Sizes.md,
-    ),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(Sizes.borderRadiusSmall),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label.toUpperCase(),
-          style: Theme.of(context).textTheme.labelLarge,
-        ),
-        TextField(
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: Sizes.xs,
+    children: [
+      ExcludeSemantics(
+        child: Text(label, style: Theme.of(context).textTheme.bodyLarge),
+      ),
+      Semantics(
+        label: label,
+        child: TextField(
           key: controller == appId ? appField : keyField,
           focusNode: controller == appId ? appFocus : keyFocus,
           controller: controller,
@@ -624,27 +671,27 @@ class _EnableBankingSetupPageState
           maxLines: secret && pemVisible ? 6 : 1,
           autocorrect: false,
           enableSuggestions: false,
-          style: Theme.of(context).textTheme.titleLarge,
+          style: Theme.of(context).textTheme.bodyMedium,
           onChanged: secret ? _privateKeyChanged : _changed,
           decoration: InputDecoration(
-            hintText: label,
-            hintStyle: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface,
+            filled: true,
+            fillColor: Theme.of(context).colorScheme.surface,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: Sizes.md,
+              vertical: Sizes.md,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(Sizes.borderRadius),
+              borderSide: _separator,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(Sizes.borderRadius),
             ),
             errorText: issue,
             errorMaxLines: 5,
             suffixIcon: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: secret
-                      ? 'Paste private key'
-                      : 'Paste Application ID',
-                  onPressed: busy
-                      ? null
-                      : () => unawaited(_paste(controller, secret: secret)),
-                  icon: const Icon(Icons.content_paste),
-                ),
                 if (secret)
                   IconButton(
                     tooltip: pemVisible
@@ -655,33 +702,47 @@ class _EnableBankingSetupPageState
                       pemVisible ? Icons.visibility_off : Icons.visibility,
                     ),
                   ),
+                IconButton(
+                  tooltip: secret
+                      ? 'Paste private key'
+                      : 'Paste Application ID',
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(_paste(controller, secret: secret)),
+                  icon: const Icon(Icons.content_paste),
+                ),
               ],
             ),
           ),
         ),
-      ],
-    ),
+      ),
+    ],
   );
 
   List<Widget> _summary(EnableBankingConfig config) => [
-    const Icon(Icons.check_circle_outline, size: 48),
-    const Text(
-      'Bank sync is configured',
-      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-    ),
-    const Text(
+    _heading('Bank sync is configured'),
+    _description(
       'Your credentials are stored securely on this device. Manage your bank connections below.',
     ),
-    _copyableText(
-      'Application ID: ${config.appId}',
-      config.appId,
-      'Copy Application ID',
-      'Application ID copied',
-    ),
-    Text(
-      config.environment == EnableBankingEnvironment.sandbox
-          ? 'Sandbox · verified'
-          : 'Production · verified',
+    DefaultContainer(
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            config.environment == EnableBankingEnvironment.sandbox
+                ? 'Sandbox · verified'
+                : 'Production · verified',
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+          _copyableText(
+            'Application ID: ${config.appId}',
+            config.appId,
+            'Copy Application ID',
+            'Application ID copied',
+          ),
+        ],
+      ),
     ),
     _button(
       'Linked banks',
@@ -695,21 +756,24 @@ class _EnableBankingSetupPageState
     _button('Clear credentials', _confirmClear),
   ];
 
-  Widget _heading(String text) =>
-      Text(text, style: Theme.of(context).textTheme.headlineMedium);
+  Widget _heading(String text) => Semantics(
+    header: true,
+    child: Text(text, style: Theme.of(context).textTheme.headlineLarge),
+  );
 
   Widget _description(String text) =>
       Text(text, style: Theme.of(context).textTheme.bodySmall);
 
   Widget _section(String title, List<Widget> children) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: Sizes.md,
     children: [
-      Text(title, style: Theme.of(context).textTheme.titleLarge),
-      for (final child in children)
-        Padding(
-          padding: const EdgeInsets.only(top: Sizes.md),
-          child: child,
-        ),
+      _divider(),
+      Semantics(
+        header: true,
+        child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+      ),
+      ...children,
     ],
   );
 
@@ -719,48 +783,94 @@ class _EnableBankingSetupPageState
     String tooltip,
     String message,
   ) => Row(
+    spacing: Sizes.sm,
     children: [
-      Flexible(child: Text(text)),
-      IconButton(
-        tooltip: tooltip,
-        onPressed: busy ? null : () => unawaited(_copy(value, message)),
-        icon: const Icon(Icons.content_copy),
+      Expanded(
+        child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
       ),
+      _copyIcon(value, tooltip, message),
     ],
   );
 
-  Widget _registrationUrl(String label, String url, String copyLabel) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(label, style: Theme.of(context).textTheme.titleSmall),
-      _copyableText(url, url, copyLabel, '$label copied'),
-    ],
+  Widget _copyIcon(String value, String tooltip, String message) => IconButton(
+    tooltip: tooltip,
+    onPressed: busy ? null : () => unawaited(_copy(value, message)),
+    icon: const Icon(Icons.content_copy, size: 20),
   );
+
+  Widget _registrationField(String label, String value, {String? copyLabel}) =>
+      Row(
+        spacing: Sizes.sm,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Sizes.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: Sizes.xs,
+                children: [
+                  Text(label, style: Theme.of(context).textTheme.bodyLarge),
+                  _description(value),
+                ],
+              ),
+            ),
+          ),
+          if (copyLabel != null) _copyIcon(value, copyLabel, '$label copied'),
+        ],
+      );
 
   List<Widget> _newApplication() => [
     _section('1. Open Enable Banking', [
       _description(
-        'Sign in with your personal email. In API applications, choose Production and select Generate outside the browser and import public certificate.',
+        'Sign in with your personal email. Under API applications, choose Production and select Generate outside the browser and import public certificate.',
       ),
-      _button('Open Enable Banking', () => unawaited(_portal()), primary: true),
+      _button(
+        'Open Enable Banking',
+        () => unawaited(_portal()),
+        icon: Icons.open_in_new,
+      ),
     ]),
     _section('2. Fill in the application details', [
-      _description('Application name: enter a name you will recognize.'),
-      _registrationUrl(
-        'Allowed redirect URL',
-        redirect.text,
-        'Copy return address',
+      DefaultContainer(
+        margin: EdgeInsets.zero,
+        padding: const EdgeInsets.symmetric(horizontal: Sizes.lg),
+        child: Column(
+          children: [
+            _registrationField(
+              'Application name',
+              'Choose a name you will recognize.',
+            ),
+            _divider(),
+            _registrationField(
+              'Allowed redirect URL',
+              redirect.text,
+              copyLabel: 'Copy return address',
+            ),
+            _divider(),
+            _registrationField(
+              'Application description',
+              'Explain that you use Sossoldi to view your accounts and transactions.',
+            ),
+            _divider(),
+            _registrationField(
+              'Data protection email',
+              'Enter your personal email address.',
+            ),
+            _divider(),
+            _registrationField(
+              'Privacy policy URL',
+              _privacyPolicyUrl,
+              copyLabel: 'Copy privacy URL',
+            ),
+            _divider(),
+            _registrationField(
+              'Terms URL',
+              _privacyPolicyUrl,
+              copyLabel: 'Copy terms URL',
+            ),
+          ],
+        ),
       ),
-      _description(
-        'Application description: describe how you will use Sossoldi to view your accounts and transactions.',
-      ),
-      _description('Data protection email: enter your personal email address.'),
-      _registrationUrl(
-        'Privacy policy URL',
-        _privacyPolicyUrl,
-        'Copy privacy URL',
-      ),
-      _registrationUrl('Terms URL', _privacyPolicyUrl, 'Copy terms URL'),
       _description('This address currently hosts the Sossoldi privacy notice.'),
       if (redirectError != null) _notice(redirectError!, key: redirectField),
     ]),
@@ -774,7 +884,7 @@ class _EnableBankingSetupPageState
             ? 'Generate key & certificate'
             : 'Generate a replacement key',
         () => unawaited(_generate()),
-        primary: certificate == null,
+        icon: Icons.vpn_key_outlined,
       ),
       if (certificate != null) ...[
         _notice('Your key is ready and saved securely.'),
@@ -784,12 +894,16 @@ class _EnableBankingSetupPageState
           'Copy public certificate',
           'Public certificate copied',
         ),
-        _button('Export public certificate', () => unawaited(_export())),
+        _button(
+          'Export public certificate',
+          () => unawaited(_export()),
+          icon: Icons.file_download_outlined,
+        ),
       ],
     ]),
     _section('4. Link your bank account in Enable Banking', [
       _description(
-        'In the Control Panel, find your new application and select Activate by linking accounts. Choose your bank and authorize access to your own account. Once the application is Active, return to Sossoldi.',
+        'In the Control Panel, select Activate by linking accounts on your application. Authorize access to your own bank account, then return to Sossoldi when the application is Active.',
       ),
     ]),
     _section('5. Enter the Application ID', [
@@ -810,7 +924,11 @@ class _EnableBankingSetupPageState
       const Text(
         'A private key is already saved for this setup. Leave this field empty to use it.',
       ),
-    _button('Import private key from file', () => unawaited(_import())),
+    _button(
+      'Import private key from file',
+      () => unawaited(_import()),
+      icon: Icons.upload_file_outlined,
+    ),
     _section('Registered return address', [
       _description(
         'Choose the exact address registered in Enable Banking. The environment is detected when your credentials are verified.',
@@ -826,6 +944,16 @@ class _EnableBankingSetupPageState
           labelText: 'Registered return address',
           errorText: redirectError,
           errorMaxLines: 5,
+          filled: true,
+          fillColor: Theme.of(context).colorScheme.surface,
+          contentPadding: const EdgeInsets.all(Sizes.md),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(Sizes.borderRadius),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(Sizes.borderRadius),
+            borderSide: _separator,
+          ),
         ),
         items: const [
           DropdownMenuItem(
@@ -849,13 +977,7 @@ class _EnableBankingSetupPageState
 
   List<Widget> _setupContents() => [
     _heading(existing ? 'Use existing credentials' : 'Set up Enable Banking'),
-    if (existing)
-      _button('Set up a new application', () => _useExistingCredentials(false))
-    else
-      _button(
-        'I already have credentials',
-        () => _useExistingCredentials(true),
-      ),
+    _modeAction(),
     if (existing) ..._existingApplication() else ..._newApplication(),
     if (verificationError != null) _notice(verificationError!),
     _button('Verify and continue', () => unawaited(_verify()), primary: true),
@@ -877,45 +999,53 @@ class _EnableBankingSetupPageState
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(Sizes.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (busy) ...[
-                    const LinearProgressIndicator(
-                      semanticsLabel: 'Please wait',
+          : SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  Sizes.lg,
+                  Sizes.xl,
+                  Sizes.lg,
+                  Sizes.xl,
+                ),
+                physics: const BouncingScrollPhysics(),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 600),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: Sizes.lg,
+                      children: [
+                        if (busy) ...[
+                          const LinearProgressIndicator(
+                            semanticsLabel: 'Please wait',
+                          ),
+                          _notice('Please wait…'),
+                        ],
+                        if (error != null) _notice(error!),
+                        if (loadFailed)
+                          _button('Try loading again', () {
+                            ref.invalidate(enableBankingSettingsProvider);
+                            unawaited(_load());
+                          }),
+                        if (loadFailed)
+                          _button('Clear credentials', _confirmClear),
+                        if (loadFailed)
+                          _button(
+                            'Restart unfinished setup',
+                            () => unawaited(_restartDraft()),
+                          ),
+                        if (!loadFailed)
+                          ...summary ? _summary(config) : _setupContents(),
+                        if (editing)
+                          _button(
+                            'Return to configured account',
+                            () => setState(() => editing = false),
+                          ),
+                      ],
                     ),
-                    _notice('Please wait…'),
-                  ],
-                  if (error != null) _notice(error!),
-                  if (loadFailed)
-                    _button('Try loading again', () {
-                      ref.invalidate(enableBankingSettingsProvider);
-                      unawaited(_load());
-                    }),
-                  if (loadFailed) _button('Clear credentials', _confirmClear),
-                  if (loadFailed)
-                    _button(
-                      'Restart unfinished setup',
-                      () => unawaited(_restartDraft()),
-                    ),
-                  for (final child
-                      in loadFailed
-                          ? <Widget>[]
-                          : summary
-                          ? _summary(config)
-                          : _setupContents())
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 20),
-                      child: child,
-                    ),
-                  if (editing)
-                    _button(
-                      'Return to configured account',
-                      () => setState(() => editing = false),
-                    ),
-                ],
+                  ),
+                ),
               ),
             ),
     );
