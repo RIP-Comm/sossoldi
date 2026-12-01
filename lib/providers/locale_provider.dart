@@ -12,6 +12,9 @@ final Map<Locale, String> supportedAppLocales = {
   const Locale('en'): 'English',
   const Locale('it'): 'Italiano',
   const Locale('pt'): 'Português',
+  const Locale('de'): 'Deutsch',
+  const Locale('es'): 'Español',
+  const Locale('nl'): 'Nederlands',
 };
 
 /// [MaterialApp.builder] that keeps [Intl.defaultLocale], used by DateFormat

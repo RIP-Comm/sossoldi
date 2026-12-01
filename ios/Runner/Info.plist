@@ -11,6 +11,9 @@
 		<string>en</string>
 		<string>it</string>
 		<string>pt</string>
+		<string>de</string>
+		<string>es</string>
+		<string>nl</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Sossoldi</string>
