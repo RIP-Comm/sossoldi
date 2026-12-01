@@ -347,6 +347,7 @@ Map<String, Future<void> Function(WidgetTester)> uiAuditCases(
         await store.saveSetupDraft(
           const EnableBankingSetupDraft(
             step: 1,
+            appId: 'old-application',
             privateKeyPem: 'old-key',
             certificatePem: 'old-public-cert',
           ),
@@ -354,6 +355,7 @@ Map<String, Future<void> Function(WidgetTester)> uiAuditCases(
         final generator = AuditGenerator(material);
         final c = await auditPage(t, store, generator: generator);
         addTearDown(c.dispose);
+        await auditTap(t, 'Verify and continue');
         store.denied = true;
         await auditTap(t, 'Generate a replacement key');
         await auditTap(t, 'Generate');
@@ -409,6 +411,7 @@ Map<String, Future<void> Function(WidgetTester)> uiAuditCases(
     await store.saveSetupDraft(
       const EnableBankingSetupDraft(
         step: 1,
+        appId: 'old-application',
         privateKeyPem: 'old-key',
         certificatePem: 'old-cert',
       ),
@@ -416,6 +419,7 @@ Map<String, Future<void> Function(WidgetTester)> uiAuditCases(
     final generator = AuditGenerator(material);
     final c = await auditPage(t, store, generator: generator);
     addTearDown(c.dispose);
+    await auditTap(t, 'Verify and continue');
     await auditTap(t, 'Generate a replacement key');
     await auditTap(t, 'Cancel');
     expect(generator.calls, 0);

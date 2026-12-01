@@ -735,12 +735,13 @@ class _EnableBankingSetupPageState
                 : 'Production · verified',
             style: Theme.of(context).textTheme.bodyLarge,
           ),
-          _copyableText(
-            'Application ID: ${config.appId}',
-            config.appId,
-            'Copy Application ID',
-            'Application ID copied',
-          ),
+          _actionRow('Application ID: ${config.appId}', [
+            _copyIcon(
+              config.appId,
+              'Copy Application ID',
+              'Application ID copied',
+            ),
+          ]),
         ],
       ),
     ),
@@ -777,18 +778,13 @@ class _EnableBankingSetupPageState
     ],
   );
 
-  Widget _copyableText(
-    String text,
-    String value,
-    String tooltip,
-    String message,
-  ) => Row(
+  Widget _actionRow(String text, List<Widget> actions) => Row(
     spacing: Sizes.sm,
     children: [
       Expanded(
         child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
       ),
-      _copyIcon(value, tooltip, message),
+      ...actions,
     ],
   );
 
@@ -876,30 +872,30 @@ class _EnableBankingSetupPageState
     ]),
     _section('3. Add the public certificate', [
       _description(
-        'Generate your key and certificate here. Upload the public certificate in Enable Banking, then select Register. Your private key stays on this device.',
+        certificate == null
+            ? 'Generate your key and public certificate. Your private key stays on this device.'
+            : 'Upload the public certificate in Enable Banking, then select Register.',
       ),
       if (keyError != null) _notice(keyError!, key: keyField),
-      _button(
-        certificate == null
-            ? 'Generate key & certificate'
-            : 'Generate a replacement key',
-        () => unawaited(_generate()),
-        icon: Icons.vpn_key_outlined,
-      ),
-      if (certificate != null) ...[
-        _notice('Your key is ready and saved securely.'),
-        _copyableText(
-          'Public certificate',
-          certificate!,
-          'Copy public certificate',
-          'Public certificate copied',
-        ),
+      if (certificate == null)
         _button(
-          'Export public certificate',
-          () => unawaited(_export()),
-          icon: Icons.file_download_outlined,
-        ),
-      ],
+          'Generate key & certificate',
+          () => unawaited(_generate()),
+          icon: Icons.vpn_key_outlined,
+        )
+      else
+        _actionRow('Public certificate', [
+          _copyIcon(
+            certificate!,
+            'Copy public certificate',
+            'Public certificate copied',
+          ),
+          IconButton(
+            tooltip: 'Export public certificate',
+            onPressed: busy ? null : () => unawaited(_export()),
+            icon: const Icon(Icons.file_download_outlined, size: 20),
+          ),
+        ]),
     ]),
     _section('4. Link your bank account in Enable Banking', [
       _description(
@@ -981,6 +977,14 @@ class _EnableBankingSetupPageState
     if (existing) ..._existingApplication() else ..._newApplication(),
     if (verificationError != null) _notice(verificationError!),
     _button('Verify and continue', () => unawaited(_verify()), primary: true),
+    if (!existing &&
+        certificate != null &&
+        (keyError != null || verificationError != null))
+      _button(
+        'Generate a replacement key',
+        () => unawaited(_generate()),
+        icon: Icons.vpn_key_outlined,
+      ),
   ];
 
   @override

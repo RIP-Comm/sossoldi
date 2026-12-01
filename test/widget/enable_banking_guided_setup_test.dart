@@ -145,8 +145,18 @@ void main() {
       final first = await store.readSetupDraft();
       expect(first!.privateKeyPem, material.privateKeyPem);
       expect(first.certificatePem, material.certificatePem);
-      expect(find.byTooltip('Copy public certificate'), findsOneWidget);
-      expect(find.text('Export public certificate'), findsOneWidget);
+      final copyCertificate = find.byTooltip('Copy public certificate');
+      final exportCertificate = find.byTooltip('Export public certificate');
+      expect(
+        tester.getCenter(copyCertificate).dy,
+        tester.getCenter(exportCertificate).dy,
+      );
+      expect(
+        tester.getCenter(copyCertificate).dx,
+        lessThan(tester.getCenter(exportCertificate).dx),
+      );
+      expect(find.text('Generate a replacement key'), findsNothing);
+      expect(find.text('Generate key & certificate'), findsNothing);
       expect(
         tester.getTopLeft(find.text('Open Enable Banking')).dy,
         lessThan(
@@ -205,7 +215,7 @@ void main() {
       final previous = FilePicker.platform;
       FilePicker.platform = picker;
       addTearDown(() => FilePicker.platform = previous);
-      await tap(tester, 'Export public certificate');
+      await tap(tester, 'Export public certificate', icon: true);
       expect(String.fromCharCodes(picker.exported!), material.certificatePem);
       expect(
         String.fromCharCodes(picker.exported!),
@@ -354,7 +364,7 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, 'Set up a new application');
       expect((await store.readSetupDraft())!.certificatePem, isNull);
-      expect(find.text('Export public certificate'), findsNothing);
+      expect(find.byTooltip('Export public certificate'), findsNothing);
       expect(find.text('Continue to registration'), findsNothing);
       expect(find.text('Generate key & certificate'), findsOneWidget);
     },
