@@ -44,6 +44,7 @@ class EnableBankingAccountDataSource implements BankAccountDataSource {
       (await _api.getBalances(
         reference.remoteId,
         psuHeaders: context.psuHeaders,
+        allowPartial: true,
       )).map(_data.balance),
     );
   });

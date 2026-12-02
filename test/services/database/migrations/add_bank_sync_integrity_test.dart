@@ -114,6 +114,7 @@ void main() {
     (true, 8),
     (true, 10),
     (true, 11),
+    (true, 12),
   ]) {
     test(
       '${legacy ? 'bank ledger' : 'PR2 provider'} v$sourceVersion upgrades without losing identities, money or local edits',
@@ -176,6 +177,8 @@ void main() {
                             ? null
                             : row['completedAt'],
                         'appliedAt': row['completedAt'],
+                        'balanceObservedAt': null,
+                        'balanceReferenceDay': null,
                       },
                   ],
           );
@@ -231,6 +234,40 @@ void main() {
         );
       } finally {
         await unchanged.close();
+      }
+    },
+  );
+  test(
+    'a legacy zero with an empty ledger no longer locks the opening after upgrade',
+    () async {
+      final seed = await createV8(legacy: true);
+      await seed.close();
+      final previous = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(version: 12, onUpgrade: manager.migrate),
+      );
+      await previous.delete('transaction');
+      await previous.delete('bankRemoteTransaction');
+      await previous.update('bankSyncState', {
+        'balanceMinor': '0',
+        'openingMinor': '0',
+        'projectedOpening': 0,
+      });
+      await previous.close();
+      final db = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: manager.latestVersion,
+          onUpgrade: manager.migrate,
+        ),
+      );
+      try {
+        final state = (await db.query('bankSyncState')).single;
+        expect(state['openingMinor'], isNull);
+        expect(state['projectedOpening'], isNull);
+        expect(state['revision'], 3);
+      } finally {
+        await db.close();
       }
     },
   );

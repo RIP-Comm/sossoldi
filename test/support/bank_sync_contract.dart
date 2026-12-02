@@ -472,7 +472,7 @@ void bankSyncContract(DatabaseFactory factory) {
   );
 
   test(
-    'corrections, cancellation and rebooking preserve explicit local edits',
+    'enrichment, cancellation and corroborated rebooking preserve explicit local edits',
     () async {
       await h.service.syncAccount(1);
       final localId = (await h.transactions()).single['id'];
@@ -486,27 +486,29 @@ void bankSyncContract(DatabaseFactory factory) {
         [
           bankRecord(
             id: 'changed-id',
-            amount: '70.00',
+            amount: '73.14',
             note: 'Corrected bank note',
           ),
         ],
       ];
-      h.balance = '235.89';
+      h.balance = '232.75';
       expect((await h.service.syncAccount(1)).updated, 1);
       final edited = (await h.transactions()).single;
       expect(edited['id'], localId);
-      expect(edited['amount'], 70);
+      expect(edited['amount'], 73.14);
       expect(edited['type'], 'OUT');
       expect(edited['note'], 'My private note');
       expect(edited['idCategory'], 42);
       h.pages = [
-        [bankRecord(status: 'CNCL')],
+        [bankRecord(status: 'CNCL', note: 'Corrected bank note')],
       ];
+      h.balance = '305.89';
       expect((await h.service.syncAccount(1)).cancelled, 1);
       expect(await h.transactions(), isEmpty);
       h.pages = [
-        [bankRecord(amount: '70.00')],
+        [bankRecord()],
       ];
+      h.balance = '232.75';
       expect((await h.service.syncAccount(1)).inserted, 1);
       expect((await h.transactions()).single['note'], 'My private note');
       expect((await h.transactions()).single['idCategory'], 42);
@@ -1309,6 +1311,9 @@ void bankSyncContract(DatabaseFactory factory) {
 
   test('missing server time never advances a financial checkpoint', () async {
     h.intercept = (request) async {
+      if (request.url.path.endsWith('/details')) {
+        return h.response({'currency': 'EUR'}, headers: {'date': 'invalid'});
+      }
       if (!request.url.path.endsWith('/transactions')) return null;
       return h.response(
         {
@@ -1374,7 +1379,9 @@ void bankSyncContract(DatabaseFactory factory) {
             ..remove('currencyCode')
             ..remove('primaryIdentificationHash')
             ..remove('availableBalance')
-            ..remove('availableBalanceReadAt');
+            ..remove('availableBalanceReadAt')
+            ..remove('availableBalanceObservedAt')
+            ..remove('availableBalanceReferenceDay');
       manual.addAll({
         'ebConnectionId': null,
         'ebAccountUid': null,

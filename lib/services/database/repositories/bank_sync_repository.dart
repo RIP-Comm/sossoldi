@@ -218,24 +218,50 @@ class BankSyncRepository {
         return BankSyncResult(
           accountId: row['accountId'] as int,
           status: status,
+          rejected: row['rejected'] as int,
           warnings: warnings,
         );
       }),
     );
   }
 
-  Future<void> recordFailure(BankSyncResult result) async {
+  Future<void> recordFailure(
+    BankSyncResult result, {
+    BankSyncContext? expected,
+  }) async {
     final db = await _database;
-    await _audit(db, result);
+    if (expected == null) {
+      await _audit(db, result);
+      return;
+    }
+    await db.transaction((txn) async {
+      final BankSyncContext actual;
+      try {
+        actual = await _context(txn, result.accountId);
+      } on FormatException {
+        return;
+      }
+      if (_sameContext(actual, expected)) await _audit(txn, result);
+    });
   }
 
-  Future<void> saveAvailableBalance(
+  bool _sameContext(BankSyncContext actual, BankSyncContext expected) =>
+      actual.connection.providerId == expected.connection.providerId &&
+      actual.connection.id == expected.connection.id &&
+      actual.revision == expected.revision &&
+      actual.currency == expected.currency &&
+      actual.account.ebAccountUid == expected.account.ebAccountUid &&
+      actual.connection.remoteConnectionId ==
+          expected.connection.remoteConnectionId &&
+      actual.connection.applicationId == expected.connection.applicationId;
+
+  Future<BankMoney?> saveAvailableBalance(
     BankSyncContext expected,
     BankBalanceSnapshot snapshot,
   ) async {
     final db = await _database;
     final accountId = expected.account.id!;
-    await db.transaction((txn) async {
+    return db.transaction((txn) async {
       final actual = await _context(txn, accountId);
       if (actual.account.ebAccountUid != expected.account.ebAccountUid ||
           actual.connection.id != expected.connection.id ||
@@ -245,28 +271,87 @@ class BankSyncRepository {
               expected.connection.applicationId ||
           actual.connection.status != BankConnectionStatus.active ||
           actual.currency != expected.currency) {
-        return;
+        return null;
       }
       await _writeAvailableBalance(txn, accountId, snapshot);
+      final money = actual.account.availableBalance;
+      if (money == null) return snapshot.money;
+      final rows = await txn.query(
+        bankAccountTable,
+        columns: [BankAccountFields.availableBalance],
+        where: 'id = ?',
+        whereArgs: [accountId],
+      );
+      final stored = rows.single[BankAccountFields.availableBalance] as num;
+      return BankMoney.parse(
+        stored.toStringAsFixed(snapshot.money.scale),
+        actual.currency,
+      );
     });
   }
 
-  Future<void> _writeAvailableBalance(
+  Future<bool> _writeAvailableBalance(
     DatabaseExecutor db,
     int accountId,
     BankBalanceSnapshot snapshot,
   ) async {
     final time = snapshot.at.microsecondsSinceEpoch;
+    final row = (await db.query(
+      bankAccountTable,
+      where: 'id = ?',
+      whereArgs: [accountId],
+    )).single;
+    final oldAmount = row[BankAccountFields.availableBalance] as num?;
+    final oldReadAt = row[BankAccountFields.availableBalanceReadAt] as int?;
+    final previousObserved = DateTime.tryParse(
+      row[BankAccountFields.availableBalanceObservedAt] as String? ?? '',
+    );
+    final previousDay = DateTime.tryParse(
+      row[BankAccountFields.availableBalanceReferenceDay] as String? ?? '',
+    );
+    final day =
+        snapshot.referenceDay ??
+        (snapshot.observedAt == null
+            ? null
+            : _bankDay(snapshot.observedAt!.toIso8601String()));
+    final source = snapshot.observedAt;
+    final olderSource =
+        previousDay != null &&
+        (day == null ||
+            day.isBefore(previousDay) ||
+            day == previousDay &&
+                previousObserved != null &&
+                (source == null || source.isBefore(previousObserved)));
+    final newerSource =
+        day != null &&
+        previousDay != null &&
+        (day.isAfter(previousDay) ||
+            day == previousDay &&
+                source != null &&
+                (previousObserved == null || source.isAfter(previousObserved)));
+    if (oldAmount != null &&
+        (olderSource ||
+            (!newerSource && oldReadAt != null && time <= oldReadAt))) {
+      return false;
+    }
+    if (oldAmount != null &&
+        previousObserved != null &&
+        source == previousObserved &&
+        oldAmount != snapshot.money.projection) {
+      return false;
+    }
     await db.update(
       bankAccountTable,
       {
         BankAccountFields.availableBalance: snapshot.money.projection,
         BankAccountFields.availableBalanceReadAt: time,
+        BankAccountFields.availableBalanceObservedAt: source?.toIso8601String(),
+        BankAccountFields.availableBalanceReferenceDay: day?.toIso8601String(),
       },
-      where:
-          'id = ? AND (${BankAccountFields.availableBalanceReadAt} IS NULL OR ${BankAccountFields.availableBalanceReadAt} < ?)',
-      whereArgs: [accountId, time],
+      where: 'id = ?',
+      whereArgs: [accountId],
     );
+    return oldAmount != snapshot.money.projection;
   }
 
   Future<void> _audit(DatabaseExecutor db, BankSyncResult result) async {
@@ -287,6 +372,7 @@ class BankSyncRepository {
     required List<String> requiredPsuHeaders,
     DateTime? requestedFrom,
     int deferredRecords = 0,
+    bool historyIncomplete = false,
     String? primaryIdentificationHash,
     BankBalanceSnapshot? balance,
     BankBalanceSnapshot? availableBalance,
@@ -295,16 +381,9 @@ class BankSyncRepository {
     final db = await _database;
     final accountId = expected.account.id!;
     return db.transaction((txn) async {
+      var bookedBalance = balance;
       final actual = await _context(txn, accountId);
-      if (actual.connection.providerId != expected.connection.providerId ||
-          actual.connection.id != expected.connection.id ||
-          actual.revision != expected.revision ||
-          actual.currency != expected.currency ||
-          actual.account.ebAccountUid != expected.account.ebAccountUid ||
-          actual.connection.remoteConnectionId !=
-              expected.connection.remoteConnectionId ||
-          actual.connection.applicationId !=
-              expected.connection.applicationId ||
+      if (!_sameContext(actual, expected) ||
           actual.connection.status != BankConnectionStatus.active) {
         throw const FormatException('Sync context changed before commit');
       }
@@ -352,7 +431,7 @@ class BankSyncRepository {
         if (item.entryReference == null &&
             item.key != item.fingerprintKey &&
             !old.containsKey(item.key) &&
-            (!actual.hasOpeningBalance || balance == null)) {
+            (!actual.hasOpeningBalance || bookedBalance == null)) {
           throw const BankSyncIntegrityException(
             'ambiguous_transaction_identity',
           );
@@ -378,7 +457,7 @@ class BankSyncRepository {
       }
       var coverageFrom = requestedFrom;
       if (coverageFrom == null &&
-          balance != null &&
+          bookedBalance != null &&
           items.any(
             (item) =>
                 item.status == 'BOOK' &&
@@ -393,39 +472,167 @@ class BankSyncRepository {
           }
         }
       }
-      final coveredFrom = coverageFrom;
-      if (oldRows.any(
-        (row) =>
-            row['entryReference'] == null &&
-            row['remoteStatus'] != 'PDNG' &&
-            (coveredFrom == null ||
-                !_bankDay(row['bankDate'] as String).isBefore(coveredFrom)) &&
-            !keys.contains(row['remoteKey']) &&
-            !promoted.contains(row['remoteKey']),
-      )) {
-        throw const FormatException(
-          'Ambiguous correction without a stable reference',
+      final oldState = await txn.query(
+        'bankSyncState',
+        where: 'accountId = ?',
+        whereArgs: [accountId],
+      );
+      var staleBalance = false;
+      if (bookedBalance != null) {
+        final previous = oldState.singleOrNull;
+        final previousAt = DateTime.tryParse(
+          previous?['balanceAt'] as String? ?? '',
         );
+        final previousDay =
+            DateTime.tryParse(
+              previous?['balanceReferenceDay'] as String? ?? '',
+            ) ??
+            (previousAt == null
+                ? null
+                : _bankDay(previousAt.toIso8601String()));
+        final previousObserved = DateTime.tryParse(
+          previous?['balanceObservedAt'] as String? ?? '',
+        );
+        final day =
+            bookedBalance.referenceDay ??
+            _bankDay(bookedBalance.at.toIso8601String());
+        final observed = bookedBalance.observedAt;
+        if (previousDay != null &&
+            (day.isBefore(previousDay) ||
+                day == previousDay &&
+                    previousObserved != null &&
+                    (observed == null ||
+                        observed.isBefore(previousObserved)))) {
+          bookedBalance = null;
+          staleBalance = true;
+        }
+      }
+      final coveredFrom = coverageFrom;
+      final missingAnonymous = <(DateTime, String)>{
+        for (final row in oldRows)
+          if (row['entryReference'] == null &&
+              row['remoteStatus'] == 'BOOK' &&
+              (coveredFrom == null ||
+                  !_bankDay(row['bankDate'] as String).isBefore(coveredFrom)) &&
+              !keys.contains(row['remoteKey']) &&
+              !promoted.contains(row['remoteKey']))
+            (_bankDay(row['bankDate'] as String), row['amountMinor'] as String),
+      };
+      var ambiguous = missingAnonymous.isNotEmpty;
+      var locallyDeferred = 0;
+      final accepted = <BankRemoteTransaction>[];
+      for (final item in items) {
+        final previous = old[item.key];
+        final previousStatus = previous?['remoteStatus'];
+        if (item.status == 'PDNG' &&
+            previous != null &&
+            previousStatus != 'PDNG') {
+          continue;
+        }
+        final sameValues = previous != null && _sameBankValues(previous, item);
+        final terminal = previousStatus == 'CNCL' || previousStatus == 'RJCT';
+        final newStatus = item.status;
+        final cancelled = newStatus == 'CNCL' || newStatus == 'RJCT';
+        final contradictory =
+            (previousStatus == 'BOOK' &&
+                (!sameValues ||
+                    cancelled &&
+                        item.note.isNotEmpty &&
+                        previous['bankNote'] != item.note)) ||
+            terminal &&
+                newStatus == 'BOOK' &&
+                (!sameValues ||
+                    !actual.hasOpeningBalance ||
+                    bookedBalance == null);
+        final unidentified =
+            previous == null &&
+            missingAnonymous.isNotEmpty &&
+            (item.entryReference == null ||
+                missingAnonymous.contains((
+                  item.date,
+                  item.money.minorUnits.toString(),
+                )));
+        if (contradictory || unidentified) {
+          locallyDeferred++;
+          ambiguous = true;
+          continue;
+        }
+        accepted.add(item);
+      }
+      final unresolvedOverlap =
+          requestedFrom == null &&
+          actual.checkpoint != null &&
+          accepted.any(
+            (item) =>
+                item.status == 'BOOK' && item.date.isAfter(actual.checkpoint!),
+          ) &&
+          !accepted.any((item) {
+            final row = old[item.key];
+            return item.status == 'BOOK' &&
+                !item.date.isAfter(actual.checkpoint!) &&
+                row != null &&
+                row['remoteStatus'] == 'BOOK' &&
+                _sameBankValues(row, item);
+          });
+      final resultWarnings = <String>[
+        ...warnings,
+        if (ambiguous && !warnings.contains('ambiguous_transaction_identity'))
+          'ambiguous_transaction_identity',
+        if (staleBalance) 'stale_booked_balance',
+        if (unresolvedOverlap && !warnings.contains('history_overlap_missing'))
+          'history_overlap_missing',
+      ];
+      final unresolved =
+          deferredRecords > 0 ||
+          ambiguous ||
+          historyIncomplete ||
+          unresolvedOverlap;
+      if (deferredRecords > 0 ||
+          ambiguous ||
+          unresolved && !actual.hasOpeningBalance) {
+        bookedBalance = null;
+      }
+      if (unresolved) {
+        accepted.removeWhere(
+          (item) =>
+              item.status == 'BOOK' &&
+              const {'CNCL', 'RJCT'}.contains(old[item.key]?['remoteStatus']),
+        );
+      }
+      if (unresolved &&
+          accepted.every((item) {
+            final row = old[item.key];
+            return row != null &&
+                row['remoteStatus'] == item.status &&
+                row['amountMinor'] == item.money.minorUnits.toString() &&
+                _bankDay(row['bankDate'] as String) == item.date &&
+                row['bankNote'] == item.note;
+          }) &&
+          promoted.isEmpty) {
+        final result = BankSyncResult(
+          accountId: accountId,
+          status: BankSyncStatus.partial,
+          rejected: deferredRecords + locallyDeferred,
+          warnings: resultWarnings,
+        );
+        if (availableBalance != null) {
+          await _writeAvailableBalance(txn, accountId, availableBalance);
+        }
+        await _audit(txn, result);
+        return result;
       }
       var inserted = 0;
       var updated = 0;
       var cancelled = 0;
       final now = (serverTime ?? DateTime.now().toUtc()).toIso8601String();
-      for (final item in items) {
+      for (final item in accepted) {
         final previous = old[item.key];
-        if (item.status == 'PDNG' &&
-            previous != null &&
-            previous['remoteStatus'] != 'PDNG') {
+        final localId = previous?['localTransactionId'] as int?;
+        if (previous != null &&
+            (previous['remoteStatus'] == 'CNCL' ||
+                previous['remoteStatus'] == 'RJCT') &&
+            item.status != 'BOOK') {
           continue;
-        }
-        if (previous?['remoteStatus'] == 'BOOK' &&
-            item.status == 'BOOK' &&
-            (previous!['amountMinor'] != item.money.minorUnits.toString() ||
-                _bankDay(previous['bankDate'] as String) != item.date) &&
-            (!actual.hasOpeningBalance || balance == null)) {
-          throw const BankSyncIntegrityException(
-            'ambiguous_transaction_identity',
-          );
         }
         final values = <String, Object?>{
           'accountId': accountId,
@@ -449,7 +656,6 @@ class BankSyncRepository {
             whereArgs: [accountId, item.key],
           );
         }
-        final localId = previous?['localTransactionId'] as int?;
         if (item.status != 'BOOK') {
           if (localId != null) {
             await txn.delete(
@@ -512,7 +718,7 @@ class BankSyncRepository {
       }
       DateTime? historyFrom;
       DateTime? historyThrough;
-      for (final item in items) {
+      for (final item in accepted) {
         if (item.status != 'BOOK') continue;
         if (historyFrom == null || item.date.isBefore(historyFrom)) {
           historyFrom = item.date;
@@ -524,18 +730,13 @@ class BankSyncRepository {
           checkpoint = item.date;
         }
       }
-      final oldState = await txn.query(
-        'bankSyncState',
-        where: 'accountId = ?',
-        whereArgs: [accountId],
-      );
       final state = <String, Object?>{
         if (oldState.isNotEmpty) ...oldState.single,
         'accountId': accountId,
         'currency': actual.currency,
         'revision': actual.revision + 1,
         'appliedAt': serverTime?.toIso8601String(),
-        if (deferredRecords == 0) ...{
+        if (!unresolved) ...{
           'checkpoint': checkpoint?.toIso8601String(),
           'completedAt': serverTime?.toIso8601String(),
           if (strategy == 'longest' &&
@@ -543,24 +744,21 @@ class BankSyncRepository {
               serverTime != null &&
               (actual.checkpoint == null || historyThrough != null))
             'fullHistoryAt': serverTime.toIso8601String(),
-          'historyFrom': oldState.isNotEmpty
-              ? oldState.single['historyFrom'] ?? historyFrom?.toIso8601String()
-              : historyFrom?.toIso8601String(),
-          'historyThrough':
-              historyThrough?.toIso8601String() ??
-              (oldState.isEmpty ? null : oldState.single['historyThrough']),
+          'historyFrom': _historyBound(
+            oldState.singleOrNull?['historyFrom'],
+            historyFrom,
+            earliest: true,
+          ),
+          'historyThrough': _historyBound(
+            oldState.singleOrNull?['historyThrough'],
+            historyThrough,
+            earliest: false,
+          ),
         },
         'strategy': strategy,
         'requiredPsuHeaders': jsonEncode(requiredPsuHeaders),
       };
-      if (balance != null) {
-        final previousBalanceAt = oldState.isEmpty
-            ? null
-            : DateTime.tryParse(oldState.single['balanceAt'] as String? ?? '');
-        if (previousBalanceAt != null &&
-            balance.at.isBefore(previousBalanceAt)) {
-          throw const FormatException('Balance snapshot moved backwards');
-        }
+      if (bookedBalance != null) {
         var total = BankMoney.fromMinor('0', actual.currency);
         final ledger = await txn.query(
           'bankRemoteTransaction',
@@ -568,7 +766,9 @@ class BankSyncRepository {
           whereArgs: [accountId, 'BOOK'],
         );
         for (final row in ledger) {
-          if (DateTime.parse(row['bankDate'] as String).isAfter(balance.at)) {
+          if (DateTime.parse(
+            row['bankDate'] as String,
+          ).isAfter(bookedBalance.at)) {
             throw const FormatException(
               'Balance precedes imported transactions',
             );
@@ -580,14 +780,19 @@ class BankSyncRepository {
                 actual.currency,
               );
         }
-        final opening = balance.money - total;
+        final opening = bookedBalance.money - total;
         if (actual.hasOpeningBalance &&
             oldState.single['openingMinor'] != opening.minorUnits.toString()) {
           throw const BankSyncIntegrityException('balance_mismatch');
         }
         state.addAll({
-          'balanceMinor': balance.money.minorUnits.toString(),
-          'balanceAt': balance.at.toIso8601String(),
+          'balanceMinor': bookedBalance.money.minorUnits.toString(),
+          'balanceAt': bookedBalance.at.toIso8601String(),
+          'balanceObservedAt': bookedBalance.observedAt?.toIso8601String(),
+          'balanceReferenceDay':
+              (bookedBalance.referenceDay ??
+                      _bankDay(bookedBalance.at.toIso8601String()))
+                  .toIso8601String(),
           'openingMinor': opening.minorUnits.toString(),
           'projectedOpening': opening.projection,
         });
@@ -612,39 +817,59 @@ class BankSyncRepository {
         'bankAccount',
         {
           'currencyCode': actual.currency,
-          if (deferredRecords == 0) 'lastSyncAt': serverTime?.toIso8601String(),
+          if (!unresolved) 'lastSyncAt': serverTime?.toIso8601String(),
           if (learnedPrimary != null) ...{
             'primaryIdentificationHash': learnedPrimary,
             'identificationHash': learnedPrimary,
           },
-          if (balance != null) 'startingValue': state['projectedOpening'],
+          if (bookedBalance != null) 'startingValue': state['projectedOpening'],
         },
         where: 'id = ?',
         whereArgs: [accountId],
       );
-      if (availableBalance != null) {
-        await _writeAvailableBalance(txn, accountId, availableBalance);
-      }
+      final availableChanged =
+          availableBalance != null &&
+          await _writeAvailableBalance(txn, accountId, availableBalance);
       final balanceChanged =
-          balance != null &&
+          bookedBalance != null &&
           (oldState.isEmpty ||
               oldState.single['balanceMinor'] != state['balanceMinor']);
       final result = BankSyncResult(
         accountId: accountId,
-        status: deferredRecords > 0
+        status: unresolved
             ? BankSyncStatus.partial
-            : inserted + updated + cancelled == 0 && !balanceChanged
+            : inserted + updated + cancelled == 0 &&
+                  !balanceChanged &&
+                  !availableChanged
             ? BankSyncStatus.noChange
             : BankSyncStatus.success,
-        rejected: deferredRecords,
+        rejected: deferredRecords + locallyDeferred,
         inserted: inserted,
         updated: updated,
         cancelled: cancelled,
-        warnings: warnings,
+        warnings: resultWarnings,
       );
       await _audit(txn, result);
       return result;
     });
+  }
+
+  bool _sameBankValues(Map<String, Object?> row, BankRemoteTransaction item) =>
+      row['amountMinor'] == item.money.minorUnits.toString() &&
+      _bankDay(row['bankDate'] as String) == item.date;
+
+  String? _historyBound(
+    Object? stored,
+    DateTime? incoming, {
+    required bool earliest,
+  }) {
+    final previous = DateTime.tryParse(stored as String? ?? '');
+    if (incoming == null) return previous?.toIso8601String();
+    if (previous == null ||
+        (earliest ? incoming.isBefore(previous) : incoming.isAfter(previous))) {
+      return incoming.toIso8601String();
+    }
+    return previous.toIso8601String();
   }
 
   DateTime _bankDay(String raw) {

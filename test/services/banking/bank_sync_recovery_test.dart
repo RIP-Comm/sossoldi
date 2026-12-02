@@ -279,7 +279,7 @@ void main() {
         [bankRecord(status: 'PDNG')],
       ];
       final result = await h.service.syncAccount(1);
-      expect(result.status, BankSyncStatus.noChange);
+      expect(result.status, BankSyncStatus.success);
       expect(result.cancelled, 0);
       expect(await h.transactions(), before);
       h.pages = [

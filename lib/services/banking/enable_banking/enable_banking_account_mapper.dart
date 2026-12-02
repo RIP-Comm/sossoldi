@@ -23,5 +23,6 @@ class EnableBankingAccountMapper {
     product: value.product,
     accountType: value.cashAccountType,
     usage: value.usage,
+    serverTime: value.serverTime,
   );
 }

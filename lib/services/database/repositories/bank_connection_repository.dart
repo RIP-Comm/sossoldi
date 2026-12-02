@@ -422,6 +422,8 @@ class BankConnectionRepository {
             BankAccountFields.iban: link.iban,
             BankAccountFields.availableBalance: null,
             BankAccountFields.availableBalanceReadAt: null,
+            BankAccountFields.availableBalanceObservedAt: null,
+            BankAccountFields.availableBalanceReferenceDay: null,
             if (link.currency != null)
               BankAccountFields.currencyCode: link.currency,
             BankAccountFields.active: 1,
@@ -698,6 +700,8 @@ class BankConnectionRepository {
         BankAccountFields.lastSyncAt: null,
         BankAccountFields.availableBalance: null,
         BankAccountFields.availableBalanceReadAt: null,
+        BankAccountFields.availableBalanceObservedAt: null,
+        BankAccountFields.availableBalanceReferenceDay: null,
         BankAccountFields.currencyCode: null,
       },
       where: '${BankAccountFields.id} = ?',
