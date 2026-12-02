@@ -634,6 +634,7 @@ class BankSyncService {
           primaryIdentificationHash: primary,
           deferredRecords: batch.deferred,
           historyIncomplete: historyIncomplete || batch.coverageGap,
+          balanceRateLimited: batch.balanceRateLimited,
           availableBalance: batch.available,
           warnings: [
             ...batch.warnings,
@@ -773,19 +774,6 @@ class BankSyncService {
               serverTime.difference(now).abs() > const Duration(days: 2)) {
             throw const BankSyncIntegrityException('server_clock_changed');
           }
-          {
-            final serverDay = DateTime.utc(
-              serverTime.year,
-              serverTime.month,
-              serverTime.day,
-            );
-            rejected += fetched
-                .where(
-                  (item) =>
-                      item.status == 'BOOK' && item.date.isAfter(serverDay),
-                )
-                .length;
-          }
           if (rejected > 0 && recentCanApply && recent != null) {
             return await apply(recent, historyIncomplete: true);
           }
@@ -799,7 +787,19 @@ class BankSyncService {
           }
           final resolved = _resolveBatchIdentities(fetched);
           final items = resolved.items;
+          final serverDay = DateTime.utc(
+            serverTime.year,
+            serverTime.month,
+            serverTime.day,
+          );
+          final datedRecords = items.length;
+          items.removeWhere(
+            (item) => item.status == 'BOOK' && item.date.isAfter(serverDay),
+          );
+          final futureRecords = datedRecords - items.length;
           if (deferred > 0) warnings.add('undated_booked_records');
+          if (futureRecords > 0) warnings.add('future_booked_records');
+          deferred += futureRecords;
           if (resolved.ambiguous > 0) {
             warnings.add('ambiguous_transaction_identity');
           }
@@ -814,11 +814,15 @@ class BankSyncService {
               (dateFrom == null ||
                   dateFrom.isAfter(checkpoint) ||
                   warnings.contains('shorter_history_fallback'));
+          final initialHistoryIncomplete =
+              fullHistoryAt == null &&
+              strategy != BankingHistoryStrategy.longest;
           if (overlapMissing) warnings.add('history_overlap_missing');
           final balanceReadAt = _clock().toUtc();
           BankBalanceSnapshot? balance;
           BankBalanceSnapshot? available;
           var balanceReadFailed = false;
+          var balanceRateLimited = false;
           var zeroWithoutAnchor = false;
           try {
             final balances = await _retry(
@@ -832,6 +836,11 @@ class BankSyncService {
                 context.currency,
                 serverTime,
                 hasVerifiedOpening: context.hasOpeningBalance,
+                completeHistory:
+                    strategy == BankingHistoryStrategy.longest &&
+                    dateFrom == null &&
+                    !coverageGap &&
+                    !extendedIncomplete,
               );
             }
             zeroWithoutAnchor =
@@ -844,7 +853,14 @@ class BankSyncService {
               balanceReadAt,
             );
           } on BankingException catch (error) {
-            if (error.failure != BankingFailure.unavailable &&
+            if (error.failure == BankingFailure.rateLimited &&
+                booked.isNotEmpty) {
+              if (error.retryAfter case final delay?) {
+                await _saveCooldown(context, interactive, delay);
+              }
+              balanceRateLimited = true;
+              warnings.add('api_rateLimited');
+            } else if (error.failure != BankingFailure.unavailable &&
                 error.failure != BankingFailure.invalidResponse) {
               rethrow;
             }
@@ -883,6 +899,7 @@ class BankSyncService {
             available: available,
             deferred: deferred,
             coverageGap: coverageGap,
+            balanceRateLimited: balanceRateLimited,
             warnings: List.of(warnings),
           );
           final retained = recent;
@@ -925,7 +942,10 @@ class BankSyncService {
             continue;
           }
           try {
-            return await apply(batch, historyIncomplete: extendedIncomplete);
+            return await apply(
+              batch,
+              historyIncomplete: extendedIncomplete || initialHistoryIncomplete,
+            );
           } on BankSyncIntegrityException catch (error) {
             if (dateFrom == null ||
                 error.code != 'balance_mismatch' ||
@@ -1107,6 +1127,7 @@ class _SyncBatch {
   final BankBalanceSnapshot? available;
   final int deferred;
   final bool coverageGap;
+  final bool balanceRateLimited;
   final List<String> warnings;
 
   const _SyncBatch({
@@ -1118,6 +1139,7 @@ class _SyncBatch {
     required this.available,
     required this.deferred,
     required this.coverageGap,
+    required this.balanceRateLimited,
     required this.warnings,
   });
 }

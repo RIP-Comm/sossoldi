@@ -108,13 +108,14 @@ bool hasUnanchoredZeroBookedBalance(
       });
 }
 
-/// Reconciliation uses booked balances whose last entry is in this fetched batch.
+/// A booked balance needs a matching entry or a verifiable closing date.
 BankBalanceSnapshot? selectBankBalance(
   List<BankingBalance> balances,
   List<BankRemoteTransaction> transactions,
   String currency,
   DateTime? serverTime, {
   bool hasVerifiedOpening = false,
+  bool completeHistory = false,
 }) {
   if (serverTime == null) return null;
   final booked = transactions.where((item) => item.status == 'BOOK').toList();
@@ -160,9 +161,12 @@ BankBalanceSnapshot? selectBankBalance(
     final closedDay =
         referenceEnd != null &&
         referenceEnd.isBefore(serverTime) &&
+        serverTime.difference(referenceEnd) <= const Duration(days: 2) &&
         balance.kind == BankingBalanceKind.closingBooked &&
-        hasVerifiedOpening;
-    if (!(marker == null && closedDay)) {
+        (hasVerifiedOpening || (completeHistory && booked.isNotEmpty)) &&
+        booked.every((item) => !item.date.isAfter(referenceDay!));
+    final dateAnchored = marker == null && closedDay;
+    if (!dateAnchored) {
       if (marker == null ||
           !booked.any((item) => item.entryReference == marker)) {
         continue;
@@ -182,7 +186,7 @@ BankBalanceSnapshot? selectBankBalance(
     candidates.add(
       BankBalanceSnapshot(
         money,
-        at,
+        dateAnchored ? referenceEnd : at,
         observedAt: observed,
         referenceDay: referenceDay,
       ),

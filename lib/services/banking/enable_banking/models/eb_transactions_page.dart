@@ -54,6 +54,9 @@ class EbTransactionsPage {
       }
     }
     final key = json['continuation_key'] as String?;
+    if (forLedger && key?.trim().isEmpty == true) {
+      throw const FormatException('Empty transaction continuation key');
+    }
     return EbTransactionsPage(
       transactions: transactions,
       continuationKey: key == null || key.trim().isEmpty ? null : key,

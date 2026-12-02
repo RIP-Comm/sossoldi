@@ -216,6 +216,306 @@ void main() {
   );
 
   test(
+    'a balance rate limit preserves a fully retrieved transaction feed',
+    () async {
+      h.intercept = (request) async => request.url.path.endsWith('/balances')
+          ? h.response({}, status: 429, headers: {'retry-after': '600'})
+          : null;
+
+      final result = await h.service.syncAccount(1);
+
+      expect(result.inserted, 1);
+      expect(result.status, BankSyncStatus.partial);
+      expect(
+        result.warnings,
+        containsAll(['bank_balance_fetch_failed', 'api_rateLimited']),
+      );
+      expect((await h.state())['openingMinor'], isNull);
+      expect((await h.state())['completedAt'], isNull);
+      h.resetService();
+      h.requests.clear();
+      final retry = await h.service.syncAccount(1);
+      expect(retry.warnings, ['api_rateLimited']);
+      expect(h.requests, isEmpty);
+      expect(await h.transactions(), hasLength(1));
+    },
+  );
+
+  test(
+    'initial default history imports provisionally until longest succeeds',
+    () async {
+      h.intercept = (request) async =>
+          request.url.queryParameters['strategy'] == 'longest'
+          ? h.response({'error': 'WRONG_TRANSACTIONS_PERIOD'}, status: 422)
+          : null;
+
+      final initial = await h.service.syncAccount(1);
+
+      expect(initial.status, BankSyncStatus.partial);
+      expect(initial.inserted, 1);
+      expect(initial.warnings, contains('extended_history_incomplete'));
+      final first = (await h.transactions()).single;
+      expect((await h.state())['openingMinor'], isNull);
+      expect((await h.state())['checkpoint'], isNull);
+
+      at(DateTime.utc(2026, 9, 9, 12));
+      h.intercept = null;
+      h.pages = [
+        [
+          bankRecord(),
+          bankRecord(reference: 'older', date: '2026-08-20', amount: '10'),
+        ],
+      ];
+      final recovered = await h.service.syncAccount(1);
+      expect(recovered.status, BankSyncStatus.success);
+      expect(recovered.inserted, 1);
+      expect((await h.transactions()).first, first);
+      expect((await h.state())['openingMinor'], '31589');
+      expect(await h.total(), closeTo(232.75, 0.000001));
+    },
+  );
+
+  test(
+    'longest can recover a legacy opening anchored to a shorter prefix',
+    () async {
+      await seed();
+      await h.db.update('bankSyncState', {
+        'fullHistoryAt': null,
+        'strategy': 'default',
+      });
+      final first = (await h.transactions()).single;
+      h.pages = [
+        [
+          bankRecord(),
+          bankRecord(reference: 'older', date: '2026-08-20', amount: '10'),
+        ],
+      ];
+
+      final result = await h.service.syncAccount(1);
+
+      expect(result.inserted, 1);
+      expect((await h.transactions()).first, first);
+      expect((await h.state())['openingMinor'], '31589');
+      expect(await h.total(), closeTo(232.75, 0.000001));
+    },
+  );
+
+  test(
+    'an extended prefix can reconcile even when longest succeeded before',
+    () async {
+      await seed();
+      final first = (await h.transactions()).single;
+      h.pages = [
+        [
+          bankRecord(),
+          bankRecord(reference: 'older', date: '2026-08-20', amount: '10'),
+        ],
+      ];
+      h.balance = '231.75';
+
+      final mismatch = await h.service.syncAccount(1);
+      expect(mismatch.status, BankSyncStatus.partial);
+      expect(mismatch.warnings, contains('balance_mismatch'));
+      expect(await h.transactions(), [first]);
+      expect((await h.state())['openingMinor'], '30589');
+
+      h.balance = '232.75';
+      final recovered = await h.service.syncAccount(1);
+      expect(recovered.inserted, 1);
+      expect((await h.transactions()).first, first);
+      expect((await h.state())['openingMinor'], '31589');
+      expect(await h.total(), closeTo(232.75, 0.000001));
+    },
+  );
+
+  test(
+    'an available balance cannot validate an extension of the booked opening',
+    () async {
+      await seed();
+      final earlier = bankRecord(
+        reference: 'older',
+        date: '2026-08-20',
+        amount: '10',
+      );
+      final newer = bankRecord(
+        reference: 'newer',
+        date: '2026-09-08',
+        amount: '20',
+      );
+      h.pages = [
+        [bankRecord(), earlier, newer],
+      ];
+      h.balanceType = 'ITAV';
+      h.balance = '212.75';
+
+      final provisional = await h.service.syncAccount(1);
+      expect(provisional.status, BankSyncStatus.partial);
+      expect(provisional.inserted, 1);
+      expect(provisional.warnings, contains('earlier_history_unverified'));
+      expect((await h.state())['historyFrom'], startsWith('2026-09-06'));
+      expect(await h.total(), closeTo(212.75, 0.000001));
+
+      h.balanceType = 'ITBD';
+      h.balanceMarker = 'newer';
+      final recovered = await h.service.syncAccount(1);
+      expect(recovered.inserted, 1);
+      expect((await h.state())['historyFrom'], startsWith('2026-08-20'));
+      expect((await h.state())['openingMinor'], '31589');
+      expect(await h.total(), closeTo(212.75, 0.000001));
+    },
+  );
+
+  test(
+    'an unusable future value date does not block unrelated booked items',
+    () async {
+      final futureDate = bankRecord(reference: 'future', date: '2026-09-10')
+        ..remove('booking_date')
+        ..['value_date'] = '2026-09-10';
+      h.pages = [
+        [bankRecord(), futureDate],
+      ];
+
+      final result = await h.service.syncAccount(1);
+
+      expect(result.status, BankSyncStatus.partial);
+      expect(result.inserted, 1);
+      expect(result.rejected, 1);
+      expect(result.warnings, contains('future_booked_records'));
+      expect((await h.state())['checkpoint'], isNull);
+      expect((await h.state())['openingMinor'], isNull);
+    },
+  );
+
+  test(
+    'a dated closing balance can establish the opening after complete history',
+    () async {
+      h.intercept = (request) async => request.url.path.endsWith('/balances')
+          ? h.response({
+              'balances': [
+                {
+                  'name': 'Accounting balance',
+                  'balance_amount': {'amount': '232.75', 'currency': 'EUR'},
+                  'balance_type': 'CLBD',
+                  'reference_date': '2026-09-06',
+                },
+              ],
+            })
+          : null;
+
+      expect((await h.service.syncAccount(1)).inserted, 1);
+      expect((await h.state())['openingMinor'], '30589');
+      expect(await h.total(), closeTo(232.75, 0.000001));
+    },
+  );
+
+  test(
+    'an uncorroborated cancellation without a description leaves a booked entry intact',
+    () async {
+      await seed();
+      h.balanceType = 'ITAV';
+      h.pages = [
+        [
+          bankRecord(status: 'CNCL', note: ''),
+          bankRecord(
+            reference: 'independent',
+            date: '2026-09-08',
+            amount: '10',
+          ),
+        ],
+      ];
+
+      final result = await h.service.syncAccount(1);
+
+      expect(result.status, BankSyncStatus.partial);
+      expect(result.cancelled, 0);
+      expect(result.inserted, 1);
+      expect(await h.transactions(), hasLength(2));
+      expect((await h.state())['checkpoint'], startsWith('2026-09-06'));
+    },
+  );
+
+  test(
+    'a net zero change cannot confirm two ambiguous cancellations',
+    () async {
+      final outgoing = bankRecord(reference: 'out', amount: '10');
+      final incoming = bankRecord(
+        reference: 'in',
+        amount: '10',
+        indicator: 'CRDT',
+      );
+      final anchor = bankRecord(reference: 'anchor', date: '2026-09-07');
+      h.pages = [
+        [outgoing, incoming, anchor],
+      ];
+      h.balanceMarker = 'anchor';
+      expect((await h.service.syncAccount(1)).inserted, 3);
+      final before = await h.transactions();
+
+      at(DateTime.utc(2026, 9, 9, 12));
+      h.pages = [
+        [
+          {...outgoing, 'status': 'CNCL', 'remittance_information': <String>[]},
+          {...incoming, 'status': 'RJCT', 'remittance_information': <String>[]},
+          anchor,
+        ],
+      ];
+
+      final ambiguous = await h.service.syncAccount(1);
+      expect(ambiguous.status, BankSyncStatus.partial);
+      expect(ambiguous.cancelled, 0);
+      expect(ambiguous.rejected, 2);
+      expect(await h.transactions(), before);
+
+      h.pages = [
+        [
+          {...outgoing, 'status': 'CNCL', 'remittance_information': <String>[]},
+          incoming,
+          anchor,
+        ],
+      ];
+      h.balance = '242.75';
+      final reconciled = await h.service.syncAccount(1);
+      expect(reconciled.cancelled, 1);
+      expect(await h.transactions(), hasLength(2));
+      expect(await h.total(), closeTo(242.75, 0.000001));
+    },
+  );
+
+  test('an ambiguous empty cursor cannot commit an incomplete feed', () async {
+    h.intercept = (request) async => request.url.path.endsWith('/transactions')
+        ? h.response({
+            'transactions': [bankRecord()],
+            'continuation_key': '',
+          })
+        : null;
+
+    expect((await h.service.syncAccount(1)).completed, isFalse);
+    expect(await h.transactions(), isEmpty);
+    expect(await h.db.query('bankSyncState'), isEmpty);
+  });
+
+  test(
+    'a future available snapshot does not poison subsequent balance reads',
+    () async {
+      h.balanceType = 'ITAV';
+      h.balanceTime = DateTime.utc(2027, 1, 1);
+      h.balance = '999.99';
+      await h.service.syncAccount(1);
+      final account = (await h.db.query('bankAccount')).single;
+      expect(account['availableBalance'], isNull);
+
+      at(DateTime.utc(2026, 9, 9, 12));
+      h.balanceTime = null;
+      h.balance = '232.75';
+      await h.service.syncAccount(1);
+      expect(
+        (await h.db.query('bankAccount')).single['availableBalance'],
+        232.75,
+      );
+    },
+  );
+
+  test(
     'refresh across UTC midnight uses the newest time from the pages',
     () async {
       at(DateTime.utc(2026, 9, 7, 23, 59, 59));

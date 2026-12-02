@@ -843,10 +843,11 @@ void bankSyncContract(DatabaseFactory factory) {
             : null;
       };
       final initial = await h.service.syncAccount(1);
-      expect(initial.warnings, ['api_rateLimited']);
+      expect(initial.status, BankSyncStatus.partial);
+      expect(initial.warnings, contains('api_rateLimited'));
       expect(calls, 1);
       expect(h.sleeps, isEmpty);
-      expect(await h.transactions(), isEmpty);
+      expect(await h.transactions(), hasLength(1));
       final requests = h.requests.length;
       const manual = BankSyncRequest(trigger: BankSyncTrigger.manual);
       h.elapsed = const Duration(hours: 5, minutes: 59);
@@ -862,19 +863,23 @@ void bankSyncContract(DatabaseFactory factory) {
     },
   );
 
-  test('a 429 without a retry delay stops immediately', () async {
-    var calls = 0;
-    h.intercept = (request) async {
-      if (!request.url.path.endsWith('/balances')) return null;
-      calls++;
-      return h.response({'error': 'ASPSP_ERROR'}, status: 429);
-    };
-    final result = await h.service.syncAccount(1);
-    expect(result.status, BankSyncStatus.retryableFailure);
-    expect(result.warnings, ['api_rateLimited']);
-    expect(calls, 1);
-    expect(h.sleeps, isEmpty);
-  });
+  test(
+    'a balance 429 without a retry delay preserves the feed and stops',
+    () async {
+      var calls = 0;
+      h.intercept = (request) async {
+        if (!request.url.path.endsWith('/balances')) return null;
+        calls++;
+        return h.response({'error': 'ASPSP_ERROR'}, status: 429);
+      };
+      final result = await h.service.syncAccount(1);
+      expect(result.status, BankSyncStatus.partial);
+      expect(result.warnings, contains('api_rateLimited'));
+      expect(result.inserted, 1);
+      expect(calls, 1);
+      expect(h.sleeps, isEmpty);
+    },
+  );
 
   test(
     'a background limit does not pause a refresh with PSU headers',
@@ -887,7 +892,10 @@ void bankSyncContract(DatabaseFactory factory) {
         if (request.headers['psu-user-agent'] != null) return null;
         return h.response({'error': 'ASPSP_RATE_LIMIT_EXCEEDED'}, status: 429);
       };
-      expect((await h.service.syncAccount(1)).warnings, ['api_rateLimited']);
+      expect(
+        (await h.service.syncAccount(1)).warnings,
+        contains('api_rateLimited'),
+      );
       final result = await h.service.syncAccount(
         1,
         request: const BankSyncRequest(
@@ -909,7 +917,7 @@ void bankSyncContract(DatabaseFactory factory) {
       return h.response({}, status: 429, headers: {'retry-after': '2'});
     };
     final result = await h.service.syncAccount(1);
-    expect(result.warnings, ['api_rateLimited']);
+    expect(result.warnings, contains('api_rateLimited'));
     expect(calls, 2);
     expect(h.sleeps, [const Duration(seconds: 2)]);
     final requests = h.requests.length;
@@ -978,7 +986,9 @@ void bankSyncContract(DatabaseFactory factory) {
           ? h.response({'error': 'WRONG_TRANSACTIONS_PERIOD'}, status: 422)
           : null;
       final result = await h.service.syncAccount(1);
-      expect(result.completed, isTrue);
+      expect(result.status, BankSyncStatus.partial);
+      expect(result.inserted, 1);
+      expect((await h.state())['openingMinor'], isNull);
       expect(result.warnings, contains('bank_default_history_fallback'));
       expect((await h.state())['strategy'], 'default');
       expect(
@@ -1056,7 +1066,7 @@ void bankSyncContract(DatabaseFactory factory) {
       final first = h.service.syncAccount(1, request: manual);
       final second = h.service.syncAccount(1, request: manual);
       rejectBackground.complete();
-      expect((await background).warnings, ['api_rateLimited']);
+      expect((await background).warnings, contains('api_rateLimited'));
       expect((await first).completed, isTrue);
       expect((await second).completed, isTrue);
       final requests = h.requests.where(

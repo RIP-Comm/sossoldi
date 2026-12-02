@@ -347,6 +347,48 @@ void main() {
       await old;
     }
   });
+
+  test(
+    'an old network failure cannot replace an audit-only partial sync',
+    () async {
+      await seed();
+      final entered = Completer<void>();
+      final blocked = Completer<http.Response>();
+      h.intercept = (request) async {
+        if (!request.url.path.endsWith('/transactions') ||
+            entered.isCompleted) {
+          return null;
+        }
+        entered.complete();
+        return blocked.future;
+      };
+      final old = h.service.syncAccount(1);
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        h.resetService();
+        h.pages = [
+          [
+            bankRecord(),
+            bankRecord(reference: 'undated')..remove('booking_date'),
+          ],
+        ];
+        final before = await h.state();
+        final partial = await h.service.syncAccount(1);
+        expect(partial.warnings, contains('undated_booked_records'));
+        expect(await h.state(), before);
+        final currentAudit = await audit();
+
+        blocked.complete(h.response({}, status: 401));
+        expect((await old).warnings, ['api_authentication']);
+        expect(await audit(), currentAudit);
+      } finally {
+        if (!blocked.isCompleted) {
+          blocked.complete(h.response({'transactions': []}));
+        }
+        await old;
+      }
+    },
+  );
   test(
     'a dated closing balance can reconcile a verified opening without a marker',
     () async {

@@ -349,9 +349,17 @@ class EnableBankingApi {
     }
     final uri = Uri.parse('$_kBaseUrl$path').replace(queryParameters: query);
     final request = http.Request('GET', uri)
+      ..followRedirects = false
       ..headers.addAll({...await _headers(), ...psuHeaders});
     final response = await _request(_readAccountResponse(request));
     _check(response, backgroundAccountRead: psuHeaders.isEmpty);
+    if (response.statusCode != 200) {
+      throw EnableBankingException(
+        statusCode: response.statusCode,
+        message: 'Unexpected Enable Banking account response status',
+        kind: EnableBankingFailureKind.invalidResponse,
+      );
+    }
     final json = _decodeObject(response, exactAmounts: exactAmounts);
     try {
       json['_server_date'] = HttpDate.parse(
@@ -385,9 +393,30 @@ class EnableBankingApi {
     );
     final balances = <EbBalance>[];
     final raw = json['balances'] as List;
+    final serverTime = DateTime.tryParse(json['_server_date'] as String? ?? '');
     for (final entry in raw) {
       try {
-        balances.add(EbBalance.fromJson(entry as Map<String, dynamic>));
+        final balance = EbBalance.fromJson(entry as Map<String, dynamic>);
+        if (serverTime != null &&
+            const {
+              'CLAV',
+              'ITAV',
+              'CLBD',
+              'ITBD',
+            }.contains(balance.balanceType)) {
+          final observed = balance.lastChangeDateTime;
+          if (observed != null &&
+                  !observed.isBefore(
+                    serverTime.add(const Duration(seconds: 1)),
+                  ) ||
+              balance.referenceDate?.isAfter(
+                    serverTime.add(const Duration(hours: 14)),
+                  ) ==
+                  true) {
+            throw const FormatException('Balance date is in the future');
+          }
+        }
+        balances.add(balance);
       } on FormatException {
         if (!allowPartial) rethrow;
       } on TypeError {
