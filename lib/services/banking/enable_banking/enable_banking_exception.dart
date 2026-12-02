@@ -18,12 +18,16 @@ class EnableBankingException implements Exception {
   final String? error;
   final String? message;
   final EnableBankingFailureKind kind;
+  final Duration? retryAfter;
+  final DateTime? suggestedHistoryFrom;
 
   const EnableBankingException({
     this.statusCode,
     this.error,
     this.message,
     this.kind = EnableBankingFailureKind.unknown,
+    this.retryAfter,
+    this.suggestedHistoryFrom,
   });
 
   bool get isRetryable => switch (kind) {

@@ -1,6 +1,7 @@
 enum BankReconciliationFailure {
   missingStableIdentity,
   identityCollision,
+  alreadyLinked,
   missingLocalAccount,
   invalidConnectionState,
 }

@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:sossoldi/model/bank_account.dart';
 import 'package:sossoldi/model/bank_connection.dart';
 import 'package:sossoldi/services/banking/banking_exception.dart';
+import 'package:sossoldi/services/banking/banking_account.dart';
 import 'package:sossoldi/services/banking/banking_reference.dart';
 import 'package:sossoldi/services/banking/enable_banking/enable_banking_api.dart';
 import 'package:sossoldi/services/banking/enable_banking/enable_banking_auth.dart';
@@ -54,6 +55,7 @@ void main() {
         ),
       );
       final requests = <String>[];
+      final now = DateTime.utc(2026, 9, 11);
       final remote = EnableBankingProvider(
         EnableBankingApi(
           auth: _Auth(),
@@ -85,6 +87,7 @@ void main() {
                 'accounts': [
                   {
                     'uid': 'account',
+                    'currency': 'EUR',
                     'identification_hash': ' primary ',
                     'identification_hashes': ['alias', ''],
                     'account_id': {'iban': 'IT00SYNTHETIC'},
@@ -101,6 +104,7 @@ void main() {
                 'accounts_data': [
                   {
                     'uid': 'account',
+                    'currency': 'EUR',
                     'identification_hashes': ['alias'],
                   },
                 ],
@@ -112,6 +116,14 @@ void main() {
               final posted = jsonDecode(request.body) as Map<String, dynamic>;
               expect(posted['redirect_url'], kEbRelayRedirectUri);
               expect(posted['psu_type'], 'personal');
+              expect(posted['access'], {
+                'valid_until': now
+                    .add(const Duration(days: 1))
+                    .toIso8601String(),
+                'balances': true,
+                'transactions': true,
+                'transactions_extended_history': false,
+              });
             }
             if (route == 'POST /sessions') {
               expect(jsonDecode(request.body), {'code': ' code-preserved '});
@@ -127,7 +139,7 @@ void main() {
         readContext: () => readEnableBankingAuthorizationContext(store),
         pendingStore: const SecurePendingBankAuthorizationStore(),
         connections: repository,
-        clock: () => DateTime.utc(2026, 9, 11),
+        clock: () => now,
         callbackSupported: () => true,
       );
       await lifecycle().startAuthorization(
@@ -143,6 +155,31 @@ void main() {
       expect(staged.connection.providerId, 'enable_banking');
       final resumed = (await lifecycle().resumeAwaitingImports()).single;
       expect(resumed.details.accounts.single.identityKeys, {'alias'});
+      for (final currency in ['KWD', 'XXX', 'USD']) {
+        final unsupported = BankingAccount(
+          reference: staged.createdConnection!.accounts.single.reference,
+          currency: currency,
+        );
+        await expectLater(
+          lifecycle().activateConnection(staged.connection.id!, [
+            (
+              remote: unsupported,
+              newAccount: const BankAccount(
+                name: 'Rejected',
+                symbol: 'wallet',
+                color: 1,
+                startingValue: 999,
+                active: true,
+                countNetWorth: true,
+                mainAccount: false,
+                order: 0,
+              ),
+            ),
+          ]),
+          throwsFormatException,
+        );
+        expect(await db.query(bankAccountTable), isEmpty);
+      }
       final active = await lifecycle()
           .activateConnection(staged.connection.id!, [
             (
@@ -151,7 +188,7 @@ void main() {
                 name: 'Imported',
                 symbol: 'wallet',
                 color: 1,
-                startingValue: 0,
+                startingValue: 999,
                 active: true,
                 countNetWorth: true,
                 mainAccount: false,
@@ -160,14 +197,18 @@ void main() {
             ),
           ]);
       expect(active.status, BankConnectionStatus.active);
+      expect((await db.query(bankAccountTable)).single['startingValue'], 0);
+      expect((await db.query(bankAccountTable)).single['currencyCode'], 'EUR');
       final account = (await db.query(bankAccountTable)).single;
       expect(account[BankAccountFields.ebAccountUid], 'account');
+      expect(account['primaryIdentificationHash'], 'primary');
+      expect(account['identificationHashes'], '["alias","primary"]');
       final identities = await db.query(bankAccountIdentityTable);
       expect(
         identities
             .map((row) => row[BankAccountIdentityFields.identificationHash])
             .toSet(),
-        {'primary', 'alias'},
+        {'primary'},
       );
       await lifecycle().revoke(active);
       expect(
@@ -214,6 +255,31 @@ void main() {
       );
     });
   }
+
+  test(
+    'session authorization preserves the restricted application error',
+    () async {
+      final provider = EnableBankingProvider(
+        EnableBankingApi(
+          auth: _Auth(),
+          store: store,
+          client: MockClient(
+            (_) async => http.Response('{"error":"NO_ACCOUNTS_ADDED"}', 403),
+          ),
+        ),
+      );
+      await expectLater(
+        provider.consent.createConnection('synthetic-code'),
+        throwsA(
+          isA<BankingException>().having(
+            (error) => error.failure,
+            'failure',
+            BankingFailure.noAccounts,
+          ),
+        ),
+      );
+    },
+  );
 
   test(
     'missing credentials are reported through the generic context boundary',
