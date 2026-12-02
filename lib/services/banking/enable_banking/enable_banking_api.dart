@@ -79,6 +79,7 @@ class EnableBankingApi {
       statusCode: response.statusCode,
       error: code,
       message: rawMessage is String ? rawMessage : null,
+      suggestedHistoryFrom: _suggestedHistoryFrom(body?['detail']),
       kind: kind,
       retryAfter:
           _retryAfter(
@@ -90,6 +91,15 @@ class EnableBankingApi {
               ? const Duration(hours: 6)
               : null),
     );
+  }
+
+  DateTime? _suggestedHistoryFrom(Object? detail) {
+    final raw = detail is Map<String, dynamic> ? detail['date_from'] : null;
+    if (raw is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) {
+      return null;
+    }
+    final day = DateTime.tryParse('${raw}T00:00:00Z');
+    return day?.toIso8601String().substring(0, 10) == raw ? day : null;
   }
 
   Duration? _retryAfter(http.Response response, {required bool rateLimited}) {
@@ -350,6 +360,7 @@ class EnableBankingApi {
     String? strategy,
     Map<String, String> psuHeaders = const {},
     bool collectRejectedRecords = false,
+    bool forLedger = false,
   }) async {
     final json = await _getAccountData(
       '/accounts/${Uri.encodeComponent(accountUid)}/transactions',
@@ -365,6 +376,7 @@ class EnableBankingApi {
     return EbTransactionsPage.fromJson(
       json,
       collectRejectedRecords: collectRejectedRecords,
+      forLedger: forLedger,
     );
   }
 }

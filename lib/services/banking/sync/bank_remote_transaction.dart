@@ -6,6 +6,7 @@ import '../banking_transaction.dart';
 /// Bank-owned values are separate from editable category and note projections.
 class BankRemoteTransaction {
   final String key;
+  final String fingerprintKey;
   final String? entryReference;
   final String? transactionId;
   final String status;
@@ -15,6 +16,7 @@ class BankRemoteTransaction {
 
   BankRemoteTransaction({
     required this.key,
+    required this.fingerprintKey,
     required this.entryReference,
     required this.transactionId,
     required this.status,
@@ -22,6 +24,17 @@ class BankRemoteTransaction {
     required this.money,
     required this.note,
   });
+
+  BankRemoteTransaction withKey(String key) => BankRemoteTransaction(
+    key: key,
+    fingerprintKey: fingerprintKey,
+    entryReference: entryReference,
+    transactionId: transactionId,
+    status: status,
+    date: date,
+    money: money,
+    note: note,
+  );
 
   static String? normalizeId(String? value) {
     final trimmed = value?.trim();
@@ -74,12 +87,11 @@ class BankRemoteTransaction {
       item.debtorName?.trim(),
       note.replaceAll(RegExp(r'\s+'), ' '),
     ]);
-    final key = reference == null
-        ? 'fp:${base64Url.encode(utf8.encode(fingerprint))}'
-        : 'ref:$reference';
+    final fingerprintKey = 'fp:${base64Url.encode(utf8.encode(fingerprint))}';
     money.projection;
     return BankRemoteTransaction(
-      key: key,
+      key: reference == null ? fingerprintKey : 'ref:$reference',
+      fingerprintKey: fingerprintKey,
       entryReference: reference,
       transactionId: normalizeId(item.transactionId),
       status: switch (item.status) {

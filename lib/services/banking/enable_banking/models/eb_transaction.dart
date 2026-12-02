@@ -42,7 +42,10 @@ class EbTransaction {
     this.note,
   });
 
-  static EbTransaction fromJson(Map<String, dynamic> json) => EbTransaction(
+  static EbTransaction fromJson(
+    Map<String, dynamic> json, {
+    bool allowNumericAmount = false,
+  }) => EbTransaction(
     entryReference: json['entry_reference'] as String?,
     transactionId: json['transaction_id'] as String?,
     status: json['status'] as String,
@@ -51,6 +54,7 @@ class EbTransaction {
     transactionDate: _parseDate(json['transaction_date']),
     transactionAmount: EbAmount.fromJson(
       json['transaction_amount'] as Map<String, dynamic>,
+      allowNumber: allowNumericAmount,
     ),
     creditDebitIndicator: json['credit_debit_indicator'] as String,
     creditorName:

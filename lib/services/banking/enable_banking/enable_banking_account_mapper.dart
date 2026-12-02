@@ -10,6 +10,7 @@ class EnableBankingAccountMapper {
     reference: BankingAccountReference(
       providerId: enableBankingId,
       remoteId: value.uid,
+      primaryIdentityKey: value.identificationHash,
       identityKeys: [
         if (value.identificationHash != null) value.identificationHash!,
         ...value.identificationHashes,

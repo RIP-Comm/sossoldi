@@ -96,8 +96,10 @@ class EnableBankingAccountDataSource implements BankAccountDataSource {
             : null,
         psuHeaders: query.context.psuHeaders,
         collectRejectedRecords: query.collectRejectedRecords,
+        forLedger: query.forLedger,
       ),
       collectRejectedRecords: query.collectRejectedRecords,
+      forLedger: query.forLedger,
     );
   });
 }

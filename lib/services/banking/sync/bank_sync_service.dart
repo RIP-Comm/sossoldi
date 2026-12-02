@@ -41,6 +41,8 @@ class BankSyncLimits {
 
 /// Fetches and validates a complete batch before a single local commit.
 class BankSyncService {
+  static const _maxHistoryAttempts = 6;
+  static const _shorterHistoryDays = [89, 60, 30];
   static const _historyOverlapDays = 7;
   static const _fullHistoryInterval = Duration(days: 30);
 
@@ -292,6 +294,74 @@ class BankSyncService {
     }
   }
 
+  List<BankRemoteTransaction> _resolveBatchIdentities(
+    List<BankRemoteTransaction> items,
+  ) {
+    final groups = <String, List<BankRemoteTransaction>>{};
+    for (final item in items) {
+      (groups[item.key] ??= []).add(item);
+    }
+    final resolved = <BankRemoteTransaction>[];
+    for (final group in groups.values) {
+      final first = group.first;
+      if (group.length == 1) {
+        resolved.add(first);
+        continue;
+      }
+      if (first.entryReference != null) {
+        final settled = group.where((item) => item.status != 'PDNG').toList();
+        if (settled.length <= 1) {
+          resolved.add(settled.isEmpty ? first : settled.single);
+          continue;
+        }
+      } else if (group.every(
+            (item) => item.status == 'BOOK' && item.transactionId != null,
+          ) &&
+          group.map((item) => item.transactionId).toSet().length ==
+              group.length) {
+        // A complete response with distinct rows supplies multiplicity, even if the opaque IDs rotate.
+        group.sort(
+          (left, right) => left.transactionId!.compareTo(right.transactionId!),
+        );
+        for (final (index, item) in group.indexed) {
+          resolved.add(index == 0 ? item : item.withKey('${first.key}:$index'));
+        }
+        continue;
+      }
+      throw const BankSyncIntegrityException('ambiguous_transaction_identity');
+    }
+    return resolved;
+  }
+
+  (BankingHistoryStrategy, DateTime?)? _historyFallback(
+    BankingException error,
+    DateTime? from,
+    DateTime now,
+    Set<(BankingHistoryStrategy, DateTime?)> tried,
+  ) {
+    if (tried.length >= _maxHistoryAttempts) return null;
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final candidates = <(BankingHistoryStrategy, DateTime?)>[
+      if (error.suggestedHistoryFrom case final suggested?
+          when !suggested.isAfter(today) &&
+              (from == null || suggested.isAfter(from)))
+        (BankingHistoryStrategy.standard, suggested),
+      if (error.tryShorterHistory)
+        for (final days in _shorterHistoryDays)
+          if (from == null ||
+              today.subtract(Duration(days: days)).isAfter(from))
+            (
+              BankingHistoryStrategy.standard,
+              today.subtract(Duration(days: days)),
+            ),
+      if (from != null) (BankingHistoryStrategy.longest, null),
+      (BankingHistoryStrategy.standard, null),
+    ];
+    return candidates
+        .where((candidate) => !tried.contains(candidate))
+        .firstOrNull;
+  }
+
   Future<BankSyncResult> _failure(
     int id,
     BankSyncStatus status,
@@ -438,10 +508,15 @@ class BankSyncService {
           'account_currency_mismatch',
         );
       }
-      if (details.reference.identityKeys.isNotEmpty &&
-          !details.reference.identityKeys.contains(
-            context.account.identificationHash,
-          )) {
+      final primary = BankRemoteTransaction.normalizeId(
+        details.reference.primaryIdentityKey,
+      );
+      if (context.primaryIdentificationHash != null && primary != null
+          ? context.primaryIdentificationHash != primary
+          : details.reference.identityKeys.isNotEmpty &&
+                !details.reference.identityKeys.contains(
+                  context.account.identificationHash,
+                )) {
         return _failure(
           accountId,
           BankSyncStatus.terminalFailure,
@@ -452,7 +527,7 @@ class BankSyncService {
       var strategy = BankingHistoryStrategy.longest;
       DateTime? dateFrom;
       final checkpoint = context.checkpoint;
-      final fullHistoryAt = context.fullHistoryAt ?? context.completedAt;
+      final fullHistoryAt = context.fullHistoryAt;
       if (checkpoint != null && checkpoint.isAfter(now)) {
         warnings.add('future_checkpoint_reset');
       } else if (checkpoint != null &&
@@ -465,12 +540,15 @@ class BankSyncService {
           checkpoint.day - _historyOverlapDays,
         );
       }
+      final triedHistory = <(BankingHistoryStrategy, DateTime?)>{};
       while (true) {
-        final items = <BankRemoteTransaction>[];
+        triedHistory.add((strategy, dateFrom));
+        final fetched = <BankRemoteTransaction>[];
         final seenKeys = <String>{};
         String? continuation;
         DateTime? serverTime;
         var rejected = 0;
+        var deferred = 0;
         var rawCount = 0;
         var pageIndex = 0;
         while (true) {
@@ -492,26 +570,32 @@ class BankSyncService {
                   strategy: strategy,
                   context: headers,
                   collectRejectedRecords: true,
+                  forLedger: true,
                 ),
               ),
               watch,
             );
           } on BankingException catch (error) {
             if (pageIndex != 0 ||
-                error.failure != BankingFailure.unsupportedHistoryPeriod ||
-                (dateFrom == null &&
-                    strategy == BankingHistoryStrategy.standard)) {
+                error.failure != BankingFailure.unsupportedHistoryPeriod) {
               rethrow;
             }
-            strategy = dateFrom == null
-                ? BankingHistoryStrategy.standard
-                : BankingHistoryStrategy.longest;
-            dateFrom = null;
-            warnings.add(
-              strategy == BankingHistoryStrategy.standard
-                  ? 'bank_default_history_fallback'
-                  : 'extended_history_recovery',
+            final fallback = _historyFallback(
+              error,
+              dateFrom,
+              now,
+              triedHistory,
             );
+            if (fallback == null) rethrow;
+            (strategy, dateFrom) = fallback;
+            triedHistory.add(fallback);
+            warnings.add(switch (fallback) {
+              (BankingHistoryStrategy.longest, _) =>
+                'extended_history_recovery',
+              (BankingHistoryStrategy.standard, null) =>
+                'bank_default_history_fallback',
+              _ => 'shorter_history_fallback',
+            });
             continue;
           }
           pageIndex++;
@@ -526,7 +610,9 @@ class BankSyncService {
               );
             }
           }
-          rawCount += page.transactions.length + page.rejectedRecords;
+          rawCount +=
+              page.rawRecords ??
+              (page.transactions.length + page.rejectedRecords);
           if (rawCount > limits.records) {
             return _failure(
               accountId,
@@ -536,10 +622,21 @@ class BankSyncService {
           }
           rejected += page.rejectedRecords;
           for (final transaction in page.transactions) {
-            if (transaction.status == BankingTransactionStatus.other ||
+            if (const {
+                  BankingTransactionStatus.other,
+                  BankingTransactionStatus.held,
+                  BankingTransactionStatus.scheduled,
+                }.contains(transaction.status) ||
                 (transaction.status == BankingTransactionStatus.pending &&
                     BankRemoteTransaction.normalizeId(transaction.entryId) ==
                         null)) {
+              continue;
+            }
+            if (transaction.status == BankingTransactionStatus.booked &&
+                transaction.bookingDate == null &&
+                transaction.valueDate == null &&
+                transaction.transactionDate == null) {
+              deferred++;
               continue;
             }
             try {
@@ -547,8 +644,11 @@ class BankSyncService {
                 transaction,
                 context.currency,
               );
-              items.add(item);
+              fetched.add(item);
             } on FormatException {
+              if (transaction.status == BankingTransactionStatus.pending) {
+                continue;
+              }
               rejected++;
             }
           }
@@ -568,7 +668,7 @@ class BankSyncService {
             serverTime.month,
             serverTime.day,
           );
-          rejected += items
+          rejected += fetched
               .where(
                 (item) => item.status == 'BOOK' && item.date.isAfter(serverDay),
               )
@@ -582,31 +682,51 @@ class BankSyncService {
             rejected: rejected,
           );
         }
-        final unique = <String>{};
-        if (items.any((item) => !unique.add(item.key))) {
-          return _failure(
-            accountId,
-            BankSyncStatus.partial,
-            'ambiguous_transaction_identity',
-          );
-        }
+        final items = _resolveBatchIdentities(fetched);
+        if (deferred > 0) warnings.add('undated_booked_records');
         if (context.checkpoint != null &&
             items.isNotEmpty &&
             !items.any((item) => !item.date.isAfter(context.checkpoint!))) {
           warnings.add('history_overlap_missing');
         }
         final balanceReadAt = _clock().toUtc();
-        final balances = await _retry(
-          () => _accountData.getBalances(reference, context: headers),
-          watch,
-        );
-        final balance = selectBankBalance(
-          balances,
-          items,
-          context.currency,
-          serverTime,
-        );
-        final available = selectAvailableBalance(balances, context.currency);
+        BankBalanceSnapshot? balance;
+        BankMoney? available;
+        var balanceReadFailed = false;
+        try {
+          final balances = await _retry(
+            () => _accountData.getBalances(reference, context: headers),
+            watch,
+          );
+          if (deferred == 0) {
+            balance = selectBankBalance(
+              balances,
+              items,
+              context.currency,
+              serverTime,
+            );
+          }
+          available = selectAvailableBalance(balances, context.currency);
+        } on BankingException catch (error) {
+          if (!context.hasOpeningBalance ||
+              error.failure != BankingFailure.unavailable) {
+            rethrow;
+          }
+          balanceReadFailed = true;
+          warnings.add('bank_balance_fetch_failed');
+        }
+        final extended = (BankingHistoryStrategy.longest, null);
+        if (deferred == 0 &&
+            balance == null &&
+            !balanceReadFailed &&
+            context.hasOpeningBalance &&
+            dateFrom != null &&
+            triedHistory.length < _maxHistoryAttempts &&
+            !triedHistory.contains(extended)) {
+          (strategy, dateFrom) = extended;
+          warnings.add('extended_history_recovery');
+          continue;
+        }
         final hasBookedTransactions = items.any(
           (item) => item.status == 'BOOK',
         );
@@ -616,7 +736,8 @@ class BankSyncService {
         if (balance == null) {
           if (!hasBookedTransactions &&
               context.revision == 0 &&
-              available == null) {
+              available == null &&
+              deferred == 0) {
             return _failure(
               accountId,
               BankSyncStatus.partial,
@@ -673,13 +794,20 @@ class BankSyncService {
             requestedFrom: dateFrom,
             requiredPsuHeaders: requiredHeaders,
             balance: balance,
+            primaryIdentificationHash: primary,
+            deferredRecords: deferred,
             availableBalance: available == null
                 ? null
                 : BankBalanceSnapshot(available, balanceReadAt),
             warnings: warnings,
           );
         } on BankSyncIntegrityException catch (error) {
-          if (dateFrom == null || error.code != 'balance_mismatch') rethrow;
+          if (dateFrom == null ||
+              error.code != 'balance_mismatch' ||
+              triedHistory.length >= _maxHistoryAttempts ||
+              triedHistory.contains(extended)) {
+            rethrow;
+          }
           // A booked balance mismatch can expose a correction outside the overlap.
           dateFrom = null;
           strategy = BankingHistoryStrategy.longest;

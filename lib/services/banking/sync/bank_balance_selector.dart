@@ -63,18 +63,19 @@ BankBalanceSnapshot? selectBankBalance(
       balance.lastCommittedEntryId,
     );
     final reference = balance.referenceDate;
+    final observed = balance.observedAt;
+    final referenceDay = reference == null
+        ? null
+        : DateTime.utc(reference.year, reference.month, reference.day);
+    if (referenceDay != null && referenceDay.isAfter(serverTime)) continue;
+    final referenceEnd = referenceDay?.add(
+      const Duration(days: 1, seconds: -1),
+    );
     final at =
-        balance.observedAt ??
-        (reference == null
-            ? null
-            : DateTime.utc(
-                reference.year,
-                reference.month,
-                reference.day,
-                23,
-                59,
-                59,
-              ));
+        referenceDay != null &&
+            (observed == null || observed.isBefore(referenceDay))
+        ? (referenceEnd!.isAfter(serverTime) ? serverTime : referenceEnd)
+        : observed;
     if (at == null ||
         at.isAfter(serverTime) ||
         serverTime.difference(at) > const Duration(days: 2)) {
@@ -93,6 +94,13 @@ BankBalanceSnapshot? selectBankBalance(
           .firstWhere((item) => item.entryReference == marker)
           .date;
       if (booked.any((item) => item.date.isAfter(markerDate))) continue;
+      // A timestamp within the booking day cannot order other postings dated that day.
+      if (at.isBefore(markerDate.add(const Duration(days: 1))) &&
+          booked.any(
+            (item) => item.entryReference != marker && item.date == markerDate,
+          )) {
+        continue;
+      }
     }
     money.projection;
     candidates.add(BankBalanceSnapshot(money, at));

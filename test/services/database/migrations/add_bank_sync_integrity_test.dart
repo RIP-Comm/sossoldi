@@ -109,12 +109,17 @@ void main() {
     );
   }
 
-  for (final (legacy, sourceVersion) in [(false, 8), (true, 8), (true, 10)]) {
+  for (final (legacy, sourceVersion) in [
+    (false, 8),
+    (true, 8),
+    (true, 10),
+    (true, 11),
+  ]) {
     test(
       '${legacy ? 'bank ledger' : 'PR2 provider'} v$sourceVersion upgrades without losing identities, money or local edits',
       () async {
         var before = await createV8(legacy: legacy);
-        if (sourceVersion == 10) {
+        if (sourceVersion > 8) {
           await before.close();
           before = await databaseFactoryFfi.openDatabase(
             path,
@@ -123,6 +128,12 @@ void main() {
               onUpgrade: manager.migrate,
             ),
           );
+        }
+        if (sourceVersion == 11) {
+          await before.update('bankSyncState', {
+            'strategy': 'default',
+            'fullHistoryAt': '2026-09-07T12:00:00Z',
+          });
         }
         final transactions = await before.query('transaction');
         final ledger = legacy
@@ -158,7 +169,14 @@ void main() {
             state == null
                 ? isEmpty
                 : [
-                    for (final row in state) {...row, 'fullHistoryAt': null},
+                    for (final row in state)
+                      {
+                        ...row,
+                        'fullHistoryAt': sourceVersion == 11
+                            ? null
+                            : row['completedAt'],
+                        'appliedAt': row['completedAt'],
+                      },
                   ],
           );
           expect(await db.query('bankSyncCooldown'), isEmpty);

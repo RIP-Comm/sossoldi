@@ -564,7 +564,7 @@ void bankSyncContract(DatabaseFactory factory) {
       for (final reference in <String?>[null, 'duplicate']) {
         h.pages = [
           [bankRecord(reference: reference)],
-          [bankRecord(reference: reference, id: 'other')],
+          [bankRecord(reference: reference)],
         ];
         final result = await h.service.syncAccount(1);
         expect(result.status, BankSyncStatus.partial);
@@ -1372,6 +1372,7 @@ void bankSyncContract(DatabaseFactory factory) {
       final manual =
           Map<String, Object?>.from((await h.db.query('bankAccount')).single)
             ..remove('currencyCode')
+            ..remove('primaryIdentificationHash')
             ..remove('availableBalance')
             ..remove('availableBalanceReadAt');
       manual.addAll({

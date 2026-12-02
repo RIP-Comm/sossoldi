@@ -368,6 +368,8 @@ class BankConsentLifecycleService {
         .map(
           (selection) => BankAccountLink(
             uid: selection.remote.reference.remoteId,
+            primaryIdentificationHash:
+                selection.remote.reference.primaryIdentityKey,
             identificationHashes: selection.remote.reference.identityKeys
                 .map((value) => value.trim())
                 .where((value) => value.isNotEmpty)

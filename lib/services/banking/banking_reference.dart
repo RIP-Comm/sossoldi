@@ -21,11 +21,13 @@ class BankingAccountReference {
   final String providerId;
   final String remoteId;
   final Set<String> identityKeys;
+  final String? primaryIdentityKey;
 
   BankingAccountReference({
     required this.providerId,
     required this.remoteId,
     Iterable<String> identityKeys = const [],
+    this.primaryIdentityKey,
   }) : identityKeys = Set.unmodifiable(identityKeys);
 
   @override
