@@ -109,11 +109,21 @@ void main() {
     );
   }
 
-  for (final legacy in [false, true]) {
+  for (final (legacy, sourceVersion) in [(false, 8), (true, 8), (true, 10)]) {
     test(
-      '${legacy ? 'legacy PR3' : 'PR2 provider'} v8 upgrades without losing identities, money or local edits',
+      '${legacy ? 'bank ledger' : 'PR2 provider'} v$sourceVersion upgrades without losing identities, money or local edits',
       () async {
-        final before = await createV8(legacy: legacy);
+        var before = await createV8(legacy: legacy);
+        if (sourceVersion == 10) {
+          await before.close();
+          before = await databaseFactoryFfi.openDatabase(
+            path,
+            options: OpenDatabaseOptions(
+              version: sourceVersion,
+              onUpgrade: manager.migrate,
+            ),
+          );
+        }
         final transactions = await before.query('transaction');
         final ledger = legacy
             ? await before.query('bankRemoteTransaction')
@@ -143,7 +153,15 @@ void main() {
             'session',
           );
           expect(await db.query('bankRemoteTransaction'), ledger ?? isEmpty);
-          expect(await db.query('bankSyncState'), state ?? isEmpty);
+          expect(
+            await db.query('bankSyncState'),
+            state == null
+                ? isEmpty
+                : [
+                    for (final row in state) {...row, 'fullHistoryAt': null},
+                  ],
+          );
+          expect(await db.query('bankSyncCooldown'), isEmpty);
           if (legacy) {
             await expectLater(
               db.update('transaction', {'amount': 100}, where: 'id = 1'),

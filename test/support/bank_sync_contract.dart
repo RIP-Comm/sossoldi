@@ -252,8 +252,222 @@ void bankSyncContract(DatabaseFactory factory) {
             .lastWhere((request) => request.url.path.endsWith('/transactions'))
             .url
             .queryParameters['date_from'],
-        isNull,
+        '2026-08-30',
       );
+    },
+  );
+
+  test(
+    'unreferenced pending entries never enter the ledger and legacy rows cannot block booking',
+    () async {
+      final pending = bankRecord(
+        reference: null,
+        status: 'PDNG',
+        amount: '10',
+        note: 'AMAZON',
+      );
+      h.pages = [
+        [bankRecord(), pending],
+      ];
+      expect((await h.service.syncAccount(1)).inserted, 1);
+      expect(await h.db.query('bankRemoteTransaction'), hasLength(1));
+      await h.db.insert('bankRemoteTransaction', {
+        'accountId': 1,
+        'remoteKey': 'fp:legacy-pending',
+        'remoteTransactionId': 'temporary-1',
+        'remoteStatus': 'PDNG',
+        'currency': 'EUR',
+        'amountMinor': '-1000',
+        'projectedAmount': 10.0,
+        'bankDate': '2026-09-06T00:00:00.000Z',
+        'bankNote': 'AMAZON',
+      });
+      h.serverTime = h.localTime = DateTime.utc(2026, 9, 9, 12);
+      h.pages = [
+        [
+          bankRecord(),
+          bankRecord(
+            reference: 'booked',
+            date: '2026-09-08',
+            amount: '10.50',
+            note: 'AMAZON EU SARL',
+          ),
+        ],
+      ];
+      h.balanceMarker = 'booked';
+      h.balance = '222.25';
+      final result = await h.service.syncAccount(1);
+      expect(result.inserted, 1);
+      expect((await h.state())['checkpoint'], '2026-09-08T00:00:00.000Z');
+      expect(
+        await h.db.query(
+          'bankRemoteTransaction',
+          where: "remoteStatus = 'PDNG'",
+        ),
+        isEmpty,
+      );
+      expect(await h.total(), closeTo(222.25, 0.000001));
+      expect((await h.service.syncAccount(1)).status, BankSyncStatus.noChange);
+      expect(await h.transactions(), hasLength(2));
+    },
+  );
+
+  test(
+    'a booked row outside the requested overlap may age out without erasing history',
+    () async {
+      h.pages = [
+        [
+          bankRecord(),
+          bankRecord(reference: null, date: '2026-06-10', amount: '10'),
+        ],
+      ];
+      h.balance = '222.75';
+      expect((await h.service.syncAccount(1)).inserted, 2);
+      final first = await h.transactions();
+      h.serverTime = h.localTime = DateTime.utc(2026, 9, 9, 12);
+      h.pages = [
+        [
+          bankRecord(),
+          bankRecord(reference: 'new', date: '2026-09-08', amount: '1'),
+        ],
+      ];
+      h.balanceMarker = 'new';
+      h.balance = '221.75';
+      h.requests.clear();
+      final result = await h.service.syncAccount(1);
+      expect(result.inserted, 1);
+      final request = h.requests.singleWhere(
+        (request) => request.url.path.endsWith('/transactions'),
+      );
+      expect(request.url.queryParameters['date_from'], '2026-08-30');
+      expect(request.url.queryParameters['strategy'], isNull);
+      expect((await h.transactions()).take(2).toList(), first);
+      expect(await h.total(), closeTo(221.75, 0.000001));
+
+      h.serverTime = h.localTime = DateTime.utc(2026, 10, 9, 12);
+      h.requests.clear();
+      expect((await h.service.syncAccount(1)).status, BankSyncStatus.noChange);
+      final periodic = h.requests.singleWhere(
+        (request) => request.url.path.endsWith('/transactions'),
+      );
+      expect(periodic.url.queryParameters['date_from'], isNull);
+      expect(periodic.url.queryParameters['strategy'], 'longest');
+      expect((await h.transactions()).take(2).toList(), first);
+    },
+  );
+
+  test(
+    'a booked balance mismatch recovers an older cancellation with an extended fetch',
+    () async {
+      final older = bankRecord(
+        reference: 'older',
+        date: '2026-08-15',
+        amount: '10',
+      );
+      h.pages = [
+        [bankRecord(), older],
+      ];
+      h.balance = '222.75';
+      expect((await h.service.syncAccount(1)).inserted, 2);
+      h.serverTime = h.localTime = DateTime.utc(2026, 9, 9, 12);
+      h.balanceMarker = 'new';
+      h.balance = '231.75';
+      final newer = bankRecord(
+        reference: 'new',
+        date: '2026-09-08',
+        amount: '1',
+      );
+      h.requests.clear();
+      h.intercept = (request) async {
+        if (!request.url.path.endsWith('/transactions')) return null;
+        return h.response({
+          'transactions': [
+            bankRecord(),
+            newer,
+            if (request.url.queryParameters['strategy'] == 'longest')
+              {...older, 'status': 'CNCL'},
+          ],
+        });
+      };
+      final result = await h.service.syncAccount(1);
+      expect(result.inserted, 1);
+      expect(result.cancelled, 1);
+      expect(result.warnings, contains('extended_history_recovery'));
+      final requests = h.requests
+          .where((request) => request.url.path.endsWith('/transactions'))
+          .toList();
+      expect(requests, hasLength(2));
+      expect(requests.first.url.queryParameters['date_from'], '2026-08-30');
+      expect(requests.last.url.queryParameters['strategy'], 'longest');
+      expect(await h.transactions(), hasLength(2));
+      expect(await h.total(), closeTo(231.75, 0.000001));
+    },
+  );
+
+  test(
+    'legacy date-only checkpoints preserve the overlap boundary across daylight saving',
+    () async {
+      h.serverTime = h.localTime = DateTime.utc(2026, 10, 29, 12);
+      final tail = bankRecord(date: '2026-10-28');
+      h.pages = [
+        [tail, bankRecord(reference: null, date: '2026-10-21', amount: '10')],
+      ];
+      h.balance = '222.75';
+      expect((await h.service.syncAccount(1)).inserted, 2);
+      await h.db.update('bankSyncState', {'checkpoint': '2026-10-28'});
+      await h.db.update('bankRemoteTransaction', {
+        'bankDate': '2026-10-21',
+      }, where: 'entryReference IS NULL');
+      final before = await h.state();
+      h.serverTime = h.localTime = DateTime.utc(2026, 11, 1, 12);
+      h.pages = [
+        [tail],
+      ];
+      final result = await h.service.syncAccount(1);
+      expect(result.status, BankSyncStatus.partial);
+      expect(await h.state(), before);
+      final request = h.requests.lastWhere(
+        (request) => request.url.path.endsWith('/transactions'),
+      );
+      expect(request.url.queryParameters['date_from'], '2026-10-21');
+    },
+  );
+
+  test(
+    'an OTHR row leaves a booked entry with the same reference intact',
+    () async {
+      h.pages = [
+        [bankRecord(), bankRecord(status: 'OTHR')],
+      ];
+      final result = await h.service.syncAccount(1);
+      expect(result.inserted, 1);
+      expect(result.rejected, 0);
+      expect(
+        (await h.db.query('bankRemoteTransaction')).single['remoteStatus'],
+        'BOOK',
+      );
+      expect(await h.total(), closeTo(232.75, 0.000001));
+    },
+  );
+
+  test(
+    'ASPSP cooldown survives service recreation and expires on the clock boundary',
+    () async {
+      final startedAt = h.localTime;
+      h.intercept = (request) async {
+        if (!request.url.path.endsWith('/details')) return null;
+        return h.response({'code': 'ASPSP_RATE_LIMIT_EXCEEDED'}, status: 429);
+      };
+      expect((await h.service.syncAccount(1)).warnings, ['api_rateLimited']);
+      h.requests.clear();
+      h.localTime = startedAt.add(const Duration(hours: 6, seconds: -1));
+      h.resetService();
+      expect((await h.service.syncAccount(1)).warnings, ['api_rateLimited']);
+      expect(h.requests, isEmpty);
+      h.localTime = startedAt.add(const Duration(hours: 6));
+      h.resetService();
+      h.intercept = null;
+      expect((await h.service.syncAccount(1)).inserted, 1);
     },
   );
 

@@ -29,6 +29,9 @@ class BankingBackupPolicy {
     if (table == 'bankSyncState') {
       sanitized['checkpoint'] = null;
       sanitized['completedAt'] = null;
+      if (sanitized.containsKey('fullHistoryAt')) {
+        sanitized['fullHistoryAt'] = null;
+      }
     }
     return sanitized;
   }

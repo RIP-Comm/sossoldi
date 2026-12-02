@@ -42,6 +42,7 @@ class EnableBankingDataMapper {
         'RJCT' => BankingTransactionStatus.rejected,
         'HOLD' => BankingTransactionStatus.held,
         'SCHD' => BankingTransactionStatus.scheduled,
+        'OTHR' => BankingTransactionStatus.other,
         _ => BankingTransactionStatus.unknown,
       },
       direction: switch (value.creditDebitIndicator) {

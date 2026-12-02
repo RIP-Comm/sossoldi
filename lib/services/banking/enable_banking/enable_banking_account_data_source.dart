@@ -81,6 +81,7 @@ class EnableBankingAccountDataSource implements BankAccountDataSource {
       BankingTransactionStatus.rejected => 'RJCT',
       BankingTransactionStatus.held => 'HOLD',
       BankingTransactionStatus.scheduled => 'SCHD',
+      BankingTransactionStatus.other => 'OTHR',
       _ => null,
     };
     return _data.transactions(

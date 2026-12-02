@@ -16,6 +16,7 @@ class BankSyncContext {
   final String currency;
   final DateTime? checkpoint;
   final DateTime? completedAt;
+  final DateTime? fullHistoryAt;
   final int revision;
   final bool hasOpeningBalance;
 
@@ -25,6 +26,7 @@ class BankSyncContext {
     required this.currency,
     required this.checkpoint,
     required this.completedAt,
+    this.fullHistoryAt,
     required this.revision,
     required this.hasOpeningBalance,
   });
@@ -97,8 +99,72 @@ class BankSyncRepository {
       currency: currency,
       checkpoint: DateTime.tryParse(state?['checkpoint'] as String? ?? ''),
       completedAt: DateTime.tryParse(state?['completedAt'] as String? ?? ''),
+      fullHistoryAt: DateTime.tryParse(
+        state?['fullHistoryAt'] as String? ?? '',
+      ),
       revision: state?['revision'] as int? ?? 0,
       hasOpeningBalance: state?['openingMinor'] != null,
+    );
+  }
+
+  Future<DateTime?> readCooldown(
+    BankSyncContext context,
+    bool interactive,
+  ) async {
+    final db = await _database;
+    final rows = await db.query(
+      'bankSyncCooldown',
+      columns: ['untilEpochMilliseconds'],
+      where:
+          'accountId = ? AND interactive = ? AND sessionId = ? AND accountUid = ?',
+      whereArgs: [
+        context.account.id,
+        interactive ? 1 : 0,
+        context.connection.remoteConnectionId,
+        context.account.ebAccountUid,
+      ],
+    );
+    return rows.isEmpty
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(
+            rows.single['untilEpochMilliseconds'] as int,
+            isUtc: true,
+          );
+  }
+
+  Future<void> saveCooldown(
+    BankSyncContext context,
+    bool interactive,
+    DateTime until,
+  ) async {
+    final db = await _database;
+    await db.rawInsert(
+      '''
+      INSERT OR REPLACE INTO bankSyncCooldown (accountId, interactive, sessionId, accountUid, untilEpochMilliseconds)
+      SELECT a.id, ?, c.sessionId, a.ebAccountUid, ?
+      FROM bankAccount a JOIN bankConnection c ON c.id = a.ebConnectionId
+      WHERE a.id = ? AND a.ebAccountUid = ? AND a.active = 1 AND a.deletedAt IS NULL
+        AND c.id = ? AND c.providerId = ? AND c.applicationId = ? AND c.sessionId = ? AND c.status = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM bankSyncCooldown old
+          WHERE old.accountId = a.id AND old.interactive = ?
+            AND old.sessionId = c.sessionId AND old.accountUid = a.ebAccountUid
+            AND old.untilEpochMilliseconds >= ?
+        )
+    ''',
+      [
+        interactive ? 1 : 0,
+        until.millisecondsSinceEpoch,
+        context.account.id,
+        context.account.ebAccountUid,
+        context.connection.id,
+        context.connection.providerId,
+        context.connection.applicationId,
+        context.connection.remoteConnectionId,
+        BankConnectionStatus.active.code,
+        interactive ? 1 : 0,
+        until.millisecondsSinceEpoch,
+      ],
     );
   }
 
@@ -248,19 +314,42 @@ class BankSyncRepository {
           throw const FormatException('Ambiguous remote transaction identity');
         }
       }
+      await txn.delete(
+        'bankRemoteTransaction',
+        where:
+            "accountId = ? AND remoteStatus = 'PDNG' AND entryReference IS NULL AND localTransactionId IS NULL AND localDeleted = 0 AND noteOverridden = 0 AND localCategory IS NULL",
+        whereArgs: [accountId],
+      );
       final oldRows = await txn.query(
         'bankRemoteTransaction',
         where: 'accountId = ?',
         whereArgs: [accountId],
       );
       final old = {for (final row in oldRows) row['remoteKey'] as String: row};
+      var coverageFrom = requestedFrom;
+      if (coverageFrom == null &&
+          balance != null &&
+          items.any(
+            (item) =>
+                item.status == 'BOOK' &&
+                item.entryReference != null &&
+                old[item.key]?['remoteStatus'] == 'BOOK',
+          )) {
+        // An overlapping booked item anchors a feed whose oldest date the bank chose.
+        for (final item in items) {
+          if (item.status == 'BOOK' &&
+              (coverageFrom == null || item.date.isBefore(coverageFrom))) {
+            coverageFrom = item.date;
+          }
+        }
+      }
+      final coveredFrom = coverageFrom;
       if (oldRows.any(
         (row) =>
             row['entryReference'] == null &&
-            (requestedFrom == null ||
-                !DateTime.parse(
-                  row['bankDate'] as String,
-                ).isBefore(requestedFrom)) &&
+            row['remoteStatus'] != 'PDNG' &&
+            (coveredFrom == null ||
+                !_bankDay(row['bankDate'] as String).isBefore(coveredFrom)) &&
             !keys.contains(row['remoteKey']),
       )) {
         throw const FormatException(
@@ -382,6 +471,8 @@ class BankSyncRepository {
         'revision': actual.revision + 1,
         'checkpoint': checkpoint?.toIso8601String(),
         'completedAt': serverTime?.toIso8601String(),
+        if (requestedFrom == null && serverTime != null)
+          'fullHistoryAt': serverTime.toIso8601String(),
         'historyFrom': oldState.isNotEmpty
             ? oldState.single['historyFrom'] ?? historyFrom?.toIso8601String()
             : historyFrom?.toIso8601String(),
@@ -465,5 +556,10 @@ class BankSyncRepository {
       await _audit(txn, result);
       return result;
     });
+  }
+
+  DateTime _bankDay(String raw) {
+    final date = DateTime.parse(raw);
+    return DateTime.utc(date.year, date.month, date.day);
   }
 }

@@ -8,6 +8,7 @@ enum BankingTransactionStatus {
   rejected,
   held,
   scheduled,
+  other,
   unknown,
 }
 

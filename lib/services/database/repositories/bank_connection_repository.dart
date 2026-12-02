@@ -310,6 +310,39 @@ class BankConnectionRepository {
             'Stable hashes resolve to different local accounts',
           );
         }
+        if (matchingIds.isEmpty) {
+          final placeholders = List.filled(
+            link.identificationHashes.length,
+            '?',
+          ).join(', ');
+          final existingLinks = await txn.rawQuery(
+            '''
+            SELECT 1 FROM bankAccount a
+            JOIN bankConnection c ON c.id = a.ebConnectionId
+            WHERE c.id <> ? AND c.providerId = ? AND c.applicationId = ?
+              AND a.deletedAt IS NULL
+              AND (a.identificationHash IN ($placeholders) OR EXISTS (
+                SELECT 1 FROM bankAccountIdentity i
+                WHERE i.connectionId = c.id AND i.bankAccountId = a.id
+                  AND i.identificationHash IN ($placeholders)
+              ))
+            LIMIT 1
+          ''',
+            [
+              connectionId,
+              connection.providerId,
+              connection.applicationId,
+              ...link.identificationHashes,
+              ...link.identificationHashes,
+            ],
+          );
+          if (existingLinks.isNotEmpty) {
+            throw const BankReconciliationException(
+              BankReconciliationFailure.alreadyLinked,
+              'This bank account is already linked. Renew its existing connection.',
+            );
+          }
+        }
 
         int accountId;
         if (matchingIds.length == 1) {
@@ -596,6 +629,7 @@ class BankConnectionRepository {
       'bankRemoteTransaction',
       'bankSyncState',
       'bankSyncAudit',
+      'bankSyncCooldown',
     ]) {
       await txn.delete(table, where: 'accountId = ?', whereArgs: [accountId]);
     }

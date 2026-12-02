@@ -89,6 +89,7 @@ class BankRemoteTransaction {
         BankingTransactionStatus.rejected => 'RJCT',
         BankingTransactionStatus.held => 'HOLD',
         BankingTransactionStatus.scheduled => 'SCHD',
+        BankingTransactionStatus.other => 'OTHR',
         BankingTransactionStatus.unknown => throw const FormatException(
           'Unknown status',
         ),
