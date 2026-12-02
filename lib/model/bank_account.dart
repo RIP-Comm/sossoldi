@@ -23,6 +23,9 @@ class BankAccountFields extends BaseEntityFields {
   static String identificationHashes = 'identificationHashes';
   static String iban = 'iban';
   static String lastSyncAt = 'lastSyncAt';
+  static String currencyCode = 'currencyCode';
+  static const availableBalance = 'availableBalance';
+  static const availableBalanceReadAt = 'availableBalanceReadAt';
 
   static final List<String> allFields = [
     BaseEntityFields.id,
@@ -43,6 +46,7 @@ class BankAccountFields extends BaseEntityFields {
     identificationHashes,
     iban,
     lastSyncAt,
+    currencyCode,
   ];
 }
 
@@ -64,6 +68,9 @@ class BankAccount extends BaseEntity {
   final String? identificationHashes;
   final String? iban;
   final DateTime? lastSyncAt;
+  final String? currencyCode;
+  final num? availableBalance;
+  final DateTime? availableBalanceReadAt;
 
   const BankAccount({
     super.id,
@@ -82,6 +89,9 @@ class BankAccount extends BaseEntity {
     this.identificationHashes,
     this.iban,
     this.lastSyncAt,
+    this.currencyCode,
+    this.availableBalance,
+    this.availableBalanceReadAt,
     super.createdAt,
     super.updatedAt,
     super.deletedAt,
@@ -106,6 +116,7 @@ class BankAccount extends BaseEntity {
     Object? identificationHashes = _unset,
     Object? iban = _unset,
     Object? lastSyncAt = _unset,
+    Object? currencyCode = _unset,
   }) => BankAccount(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -120,6 +131,8 @@ class BankAccount extends BaseEntity {
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt ?? this.deletedAt,
     total: total,
+    availableBalance: availableBalance,
+    availableBalanceReadAt: availableBalanceReadAt,
     ebAccountUid: ebAccountUid == _unset
         ? this.ebAccountUid
         : ebAccountUid as String?,
@@ -136,6 +149,9 @@ class BankAccount extends BaseEntity {
     lastSyncAt: lastSyncAt == _unset
         ? this.lastSyncAt
         : lastSyncAt as DateTime?,
+    currencyCode: currencyCode == _unset
+        ? this.currencyCode
+        : currencyCode as String?,
   );
 
   static BankAccount fromJson(Map<String, Object?> json) => BankAccount(
@@ -163,6 +179,16 @@ class BankAccount extends BaseEntity {
     lastSyncAt: json[BankAccountFields.lastSyncAt] == null
         ? null
         : DateTime.parse(json[BankAccountFields.lastSyncAt] as String).toUtc(),
+    currencyCode: json[BankAccountFields.currencyCode] as String?,
+    availableBalance: json[BankAccountFields.availableBalance] as num?,
+    availableBalanceReadAt:
+        switch (json[BankAccountFields.availableBalanceReadAt]) {
+          final int timestamp => DateTime.fromMicrosecondsSinceEpoch(
+            timestamp,
+            isUtc: true,
+          ),
+          _ => null,
+        },
   );
 
   Map<String, Object?> toJson({bool update = false, bool delete = false}) => {
@@ -186,5 +212,6 @@ class BankAccount extends BaseEntity {
     BankAccountFields.identificationHashes: identificationHashes,
     BankAccountFields.iban: iban,
     BankAccountFields.lastSyncAt: lastSyncAt?.toUtc().toIso8601String(),
+    BankAccountFields.currencyCode: currencyCode,
   };
 }

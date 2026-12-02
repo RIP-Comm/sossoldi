@@ -85,13 +85,16 @@ class AccountRepository {
     }
 
     final result = await db.rawQuery('''
-      SELECT b.*, (b.${BankAccountFields.startingValue} +
+      SELECT b.*, CASE
+      WHEN b.${BankAccountFields.ebConnectionId} IS NULL OR s.openingMinor IS NOT NULL
+      THEN (b.${BankAccountFields.startingValue} +
       SUM(CASE WHEN t.${TransactionFields.type} = 'IN' OR t.${TransactionFields.type} = 'TRSF' AND t.${TransactionFields.idBankAccountTransfer} = b.${BankAccountFields.id} THEN t.${TransactionFields.amount}
                ELSE 0 END) -
       SUM(CASE WHEN t.${TransactionFields.type} = 'OUT' OR t.${TransactionFields.type} = 'TRSF' AND t.${TransactionFields.idBankAccount} = b.${BankAccountFields.id} THEN t.${TransactionFields.amount}
                ELSE 0 END)
-    ) as ${BankAccountFields.total}
+    ) END as ${BankAccountFields.total}
       FROM $bankAccountTable as b
+      LEFT JOIN bankSyncState s ON s.accountId = b.${BankAccountFields.id}
       LEFT JOIN "$transactionTable" as t
              ON (t.${TransactionFields.idBankAccount} = b.${BankAccountFields.id} OR
                  t.${TransactionFields.idBankAccountTransfer} = b.${BankAccountFields.id})
@@ -105,8 +108,7 @@ class AccountRepository {
 
   Future<List<BankAccount>> selectFrequentAccounts() async {
     final db = await _sossoldiDB.database;
-    // Select the last 100 transactions, group by account and return the
-    // top 5 most used accounts ordered by usage count desc.
+    // Select the last 100 transactions, group by account and return the top 5 most used accounts ordered by usage count desc.
     final result = await db.rawQuery('''
         SELECT b.*
         FROM "$bankAccountTable" b
@@ -221,7 +223,7 @@ class AccountRepository {
   Future<num?> getAccountSum(int? id) async {
     final db = await _sossoldiDB.database;
 
-    //get account infos first
+    // get account infos first
     final result = await db.query(
       bankAccountTable,
       where: '${BankAccountFields.id}  = $id',
@@ -271,7 +273,7 @@ class AccountRepository {
     final accountFilter = "${TransactionFields.idBankAccount} = $accountId";
 
     final resultQuery = await db.rawQuery('''
-      SELECT t.*,
+      SELECT t.*, EXISTS(SELECT 1 FROM bankRemoteTransaction br WHERE br.localTransactionId = t.id) AS bankImported,
         c.${CategoryTransactionFields.name} as ${TransactionFields.categoryName},
         c.${CategoryTransactionFields.color} as ${TransactionFields.categoryColor},
         c.${CategoryTransactionFields.symbol} as ${TransactionFields.categorySymbol}

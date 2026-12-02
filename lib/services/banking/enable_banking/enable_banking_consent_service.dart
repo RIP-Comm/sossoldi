@@ -38,6 +38,7 @@ class EnableBankingConsentService implements BankConsentService {
         psuType: request.customerType.name,
         language: request.language,
         redirectUri: request.redirectUri?.toString() ?? kEbRedirectUri,
+        transactionsExtendedHistory: request.transactionsExtendedHistory,
       ),
     );
   });

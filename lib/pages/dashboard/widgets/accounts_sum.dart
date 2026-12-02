@@ -20,6 +20,9 @@ class AccountsSum extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currencyState = ref.watch(currencyStateProvider);
+    final balance = account.total ?? account.availableBalance;
+    final showsAvailable =
+        account.total == null && account.availableBalance != null;
     ref.listen(selectedAccountProvider, (_, _) {});
     return Container(
       decoration: BoxDecoration(
@@ -74,11 +77,15 @@ class AccountsSum extends ConsumerWidget {
                           text: TextSpan(
                             children: [
                               TextSpan(
-                                text: account.total?.toCurrency(),
+                                text:
+                                    balance?.toCurrency() ??
+                                    'Balance unavailable',
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                               TextSpan(
-                                text: currencyState.symbol,
+                                text: balance == null
+                                    ? ''
+                                    : currencyState.symbol,
                                 style: Theme.of(context).textTheme.bodySmall
                                     ?.apply(
                                       fontFeatures: [
@@ -90,6 +97,11 @@ class AccountsSum extends ConsumerWidget {
                           ),
                         ),
                       ),
+                      if (showsAvailable)
+                        Text(
+                          'Available balance',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                     ],
                   ),
                 ],
