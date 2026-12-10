@@ -36,9 +36,11 @@ class _FakeApi implements BankConsentService, BankInstitutionDirectory {
   Object? getSessionFailure;
   DateTime validUntil = DateTime.utc(2026, 10, 1);
   BankingConnectionStatus sessionStatus = BankingConnectionStatus.active;
+  bool emptySession = false;
   int createCalls = 0;
   int startCalls = 0;
   int deleteCalls = 0;
+  final revokedSessions = <String>[];
   DateTime? requestedValidUntil;
 
   @override
@@ -68,7 +70,10 @@ class _FakeApi implements BankConsentService, BankInstitutionDirectory {
     institution: bank(),
     validUntil: validUntil,
     status: sessionStatus,
-    accounts: [],
+    accounts: [
+      if (!emptySession)
+        BankingAccountReference(providerId: 'alternative', remoteId: 'account'),
+    ],
   );
 
   @override
@@ -94,6 +99,7 @@ class _FakeApi implements BankConsentService, BankInstitutionDirectory {
   Future<void> revokeConnection(BankingConnectionReference reference) async {
     expect(reference.providerId, 'alternative');
     deleteCalls++;
+    revokedSessions.add(reference.remoteId);
     if (deleteFailure case final failure?) throw failure;
   }
 }
@@ -166,6 +172,56 @@ void main() {
     connections: repository,
     clock: () => now,
     callbackSupported: () => true,
+  );
+
+  test(
+    'an empty renewal closes only its new session and lets the user retry',
+    () async {
+      final current = await repository.insert(
+        BankConnection(
+          providerId: 'alternative',
+          institutionName: 'Test Bank',
+          institutionCountry: 'IT',
+          applicationId: 'app-id',
+          remoteConnectionId: 'old-session',
+          validUntil: now.add(const Duration(days: 1)),
+          status: BankConnectionStatus.active,
+        ),
+      );
+      final lifecycle = service();
+      await lifecycle.startAuthorization(
+        bank(),
+        reconnectConnectionId: current.id,
+      );
+      api.emptySession = true;
+      final errors = <Object>[];
+      await lifecycle.handleCallback(
+        BankAuthorizationCallback(
+          state: pending.value!.state,
+          code: 'new-code',
+        ),
+        onError: (error) async => errors.add(error),
+      );
+      expect(
+        errors.single,
+        isA<BankingException>().having(
+          (error) => error.failure,
+          'failure',
+          BankingFailure.noAccounts,
+        ),
+      );
+      expect(api.revokedSessions, ['session-new']);
+      expect(pending.value, isNull);
+      final remaining = await repository.selectById(current.id!);
+      expect(remaining.status, BankConnectionStatus.active);
+      expect(remaining.remoteConnectionId, 'old-session');
+      expect(remaining.pendingRemoteConnectionId, isNull);
+      await lifecycle.startAuthorization(
+        bank(),
+        reconnectConnectionId: current.id,
+      );
+      expect(api.startCalls, 2);
+    },
   );
 
   test('reconnect reloads metadata and clamps requested validity', () async {
@@ -512,6 +568,46 @@ void main() {
       BankConnectionStatus.revoked,
     );
   });
+
+  for (final reconnect in [false, true]) {
+    test(
+      'revocation closes staged consent and clears pending import, reconnect=$reconnect',
+      () async {
+        final connection = await repository.insert(
+          BankConnection(
+            providerId: 'alternative',
+            institutionName: 'Test Bank',
+            institutionCountry: 'IT',
+            applicationId: 'app-id',
+            remoteConnectionId: reconnect ? 'previous-session' : null,
+            pendingRemoteConnectionId: 'staged-session',
+            pendingAuthorizationId: 'auth-id',
+            pendingValidUntil: now.add(const Duration(days: 1)),
+            status: BankConnectionStatus.awaitingImport,
+          ),
+        );
+        pending.value = PendingBankAuthorization(
+          providerId: 'alternative',
+          state: 'state',
+          authorizationId: 'auth-id',
+          authorizationUrl: 'https://bank.example/authorize',
+          applicationId: 'app-id',
+          institutionName: 'Test Bank',
+          institutionCountry: 'IT',
+          redirectUri: context.redirectUri,
+          expiresAt: now.add(const Duration(minutes: 10)),
+          consentValidUntil: now.add(const Duration(days: 1)),
+          stagedConnectionId: connection.id,
+        );
+        await service().revoke(connection);
+        expect(api.deleteCalls, reconnect ? 2 : 1);
+        final saved = await repository.selectById(connection.id!);
+        expect(saved.status, BankConnectionStatus.revoked);
+        expect(saved.pendingRemoteConnectionId, isNull);
+        expect(pending.value, isNull);
+      },
+    );
+  }
 
   test(
     'application auth error does not masquerade as expired session',

@@ -141,7 +141,7 @@ void main() {
       final second = await auth.getValidToken(store);
 
       expect(second, first);
-      expect(store.readConfigCalls, 1);
+      expect(store.readConfigCalls, 2);
     });
 
     test('signs a fresh token once inside the refresh margin', () async {

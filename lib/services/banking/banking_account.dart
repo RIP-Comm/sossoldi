@@ -9,6 +9,7 @@ class BankingAccount {
   final String? product;
   final String? accountType;
   final String? usage;
+  final DateTime? serverTime;
 
   const BankingAccount({
     required this.reference,
@@ -19,5 +20,6 @@ class BankingAccount {
     this.product,
     this.accountType,
     this.usage,
+    this.serverTime,
   });
 }

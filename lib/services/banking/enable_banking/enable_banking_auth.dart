@@ -28,10 +28,14 @@ class EnableBankingAuth {
 
   String? _cachedToken;
   DateTime? _cachedExpiry;
+  String? _cachedAppId;
+  String? _cachedFingerprint;
 
   void clearCache() {
     _cachedToken = null;
     _cachedExpiry = null;
+    _cachedAppId = null;
+    _cachedFingerprint = null;
   }
 
   /// [tokenTtl] and [refreshMargin] default to the production values; they
@@ -75,19 +79,20 @@ class EnableBankingAuth {
   /// Returns a cached token while it still has more than [_refreshMargin]
   /// left before expiry, otherwise signs and caches a fresh one.
   Future<String> getValidToken(EnableBankingCredentialsStore store) async {
-    final now = _now();
-    final cachedExpiry = _cachedExpiry;
-    if (_cachedToken != null &&
-        cachedExpiry != null &&
-        cachedExpiry.isAfter(now.add(_refreshMargin))) {
-      return _cachedToken!;
-    }
-
     final credentials = await store.readCredentials();
     if (credentials == null) {
+      clearCache();
       throw const EnableBankingAuthException(
         'Enable Banking credentials are not configured',
       );
+    }
+    final now = _now();
+    final fingerprint = credentials.fingerprint;
+    if (_cachedToken != null &&
+        _cachedAppId == credentials.config.appId &&
+        _cachedFingerprint == fingerprint &&
+        _cachedExpiry?.isAfter(now.add(_refreshMargin)) == true) {
+      return _cachedToken!;
     }
 
     final token = buildJwt(
@@ -97,6 +102,8 @@ class EnableBankingAuth {
     );
 
     _cachedToken = token;
+    _cachedAppId = credentials.config.appId;
+    _cachedFingerprint = fingerprint;
     _cachedExpiry = now.add(_tokenTtl);
     return token;
   }

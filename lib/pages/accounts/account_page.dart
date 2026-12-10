@@ -35,7 +35,10 @@ class _AccountPage extends ConsumerState<AccountPage> {
 
   @override
   Widget build(BuildContext context) {
-    final account = ref.read(selectedAccountProvider);
+    final account = ref.watch(selectedAccountProvider);
+    final balanceUnavailable =
+        account?.ebConnectionId != null && account?.total == null;
+    final available = balanceUnavailable ? account?.availableBalance : null;
     final accountTransactions = ref.watch(
       selectedAccountCurrentYearMonthlyBalanceProvider,
     );
@@ -71,7 +74,9 @@ class _AccountPage extends ConsumerState<AccountPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        account?.total?.toCurrency() ?? "",
+                        balanceUnavailable
+                            ? available?.toCurrency() ?? 'Balance unavailable'
+                            : account?.total?.toCurrency() ?? "",
                         style: const TextStyle(
                           color: white,
                           fontSize: 32.0,
@@ -79,27 +84,36 @@ class _AccountPage extends ConsumerState<AccountPage> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      Text(
-                        currencyState.symbol,
-                        style: const TextStyle(
-                          color: white,
-                          fontSize: 22.0,
-                          fontFamily: 'SF Pro Text',
-                          fontWeight: FontWeight.normal,
+                      if (!balanceUnavailable || available != null)
+                        Text(
+                          currencyState.symbol,
+                          style: const TextStyle(
+                            color: white,
+                            fontSize: 22.0,
+                            fontFamily: 'SF Pro Text',
+                            fontWeight: FontWeight.normal,
+                          ),
                         ),
-                      ),
                     ],
                   ),
-                  const Padding(padding: EdgeInsets.all(Sizes.sm)),
-                  Padding(
-                    padding: const EdgeInsets.all(Sizes.sm),
-                    child: LineChartWidget(
-                      lineData: accountTransactions,
-                      colorBackground: Theme.of(context).colorScheme.secondary,
-                      period: Period.year,
-                      minY: 0,
+                  if (available != null)
+                    const Text(
+                      'Available balance',
+                      style: TextStyle(color: white),
                     ),
-                  ),
+                  const Padding(padding: EdgeInsets.all(Sizes.sm)),
+                  if (!balanceUnavailable)
+                    Padding(
+                      padding: const EdgeInsets.all(Sizes.sm),
+                      child: LineChartWidget(
+                        lineData: accountTransactions,
+                        colorBackground: Theme.of(
+                          context,
+                        ).colorScheme.secondary,
+                        period: Period.year,
+                        minY: 0,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -212,10 +226,12 @@ class _AccountPage extends ConsumerState<AccountPage> {
                       )
                     else
                       TextButton.icon(
-                        onPressed: () {
-                          setState(() => isRecoinciling = true);
-                          _focusNode.requestFocus();
-                        },
+                        onPressed: balanceUnavailable
+                            ? null
+                            : () {
+                                setState(() => isRecoinciling = true);
+                                _focusNode.requestFocus();
+                              },
                         icon: const Icon(Icons.sync),
                         label: Text(
                           "Start Reconciliation",

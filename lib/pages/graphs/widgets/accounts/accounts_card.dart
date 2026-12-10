@@ -32,14 +32,15 @@ class AccountsCard extends ConsumerWidget {
               separatorBuilder: (context, i) =>
                   const SizedBox(height: Sizes.xs),
               itemBuilder: (context, i) {
-                double total = accounts.isNotEmpty
-                    ? accounts
-                          .map((account) => account.total!.toDouble())
-                          .reduce(
-                            (first, second) => first > second ? first : second,
-                          )
-                    : 0.0;
-                BankAccount account = accounts[i];
+                final total = accounts
+                    .map((account) => account.total)
+                    .nonNulls
+                    .fold<num>(
+                      0,
+                      (highest, amount) => amount > highest ? amount : highest,
+                    );
+                final BankAccount account = accounts[i];
+                final amount = account.total;
                 return SizedBox(
                   height: Sizes.xl * 2,
                   child: Column(
@@ -59,17 +60,20 @@ class AccountsCard extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            "${account.total?.toCurrency()}${currencyState.symbol}",
+                            amount == null
+                                ? 'Balance unavailable'
+                                : "${amount.toCurrency()}${currencyState.symbol}",
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
                       ),
-                      LinearProgressBar(
-                        type: BarType.account,
-                        amount: account.total!.toDouble(),
-                        total: total,
-                        colorIndex: account.color,
-                      ),
+                      if (amount != null && total > 0)
+                        LinearProgressBar(
+                          type: BarType.account,
+                          amount: amount.toDouble(),
+                          total: total,
+                          colorIndex: account.color,
+                        ),
                     ],
                   ),
                 );

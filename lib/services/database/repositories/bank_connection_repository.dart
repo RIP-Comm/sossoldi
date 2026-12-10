@@ -247,29 +247,34 @@ class BankConnectionRepository {
       final normalized = <BankAccountLink>[];
       final remoteHashes = <String>{};
       for (final link in links) {
+        final primary = link.primaryIdentificationHash?.trim();
         final hashes = link.identificationHashes
             .map((hash) => hash.trim())
             .where((hash) => hash.isNotEmpty)
             .toSet();
-        if (link.uid.trim().isEmpty || hashes.isEmpty) {
+        if (primary != null && primary.isNotEmpty) hashes.add(primary);
+        if (link.uid.trim().isEmpty || hashes.isEmpty || primary == '') {
           throw const BankReconciliationException(
             BankReconciliationFailure.missingStableIdentity,
             'A selected account has no stable identification hash',
           );
         }
-        if (hashes.any(remoteHashes.contains)) {
+        final uniqueKeys = primary == null ? hashes : {primary};
+        if (uniqueKeys.any(remoteHashes.contains)) {
           throw const BankReconciliationException(
             BankReconciliationFailure.identityCollision,
             'Two remote accounts expose the same identification hash',
           );
         }
-        remoteHashes.addAll(hashes);
+        remoteHashes.addAll(uniqueKeys);
         normalized.add(
           BankAccountLink(
             uid: link.uid.trim(),
             identificationHashes: hashes,
+            primaryIdentificationHash: primary,
             iban: link.iban,
             newAccount: link.newAccount,
+            currency: link.currency,
           ),
         );
       }
@@ -284,13 +289,68 @@ class BankConnectionRepository {
           row[BankAccountIdentityFields.identificationHash] as String:
               row[BankAccountIdentityFields.bankAccountId] as int,
       };
+      final relatedAccounts = await txn.rawQuery(
+        '''
+        SELECT a.id, a.ebConnectionId, a.ebAccountUid, a.identificationHash,
+               a.identificationHashes, a.primaryIdentificationHash
+        FROM bankAccount a JOIN bankConnection c ON a.ebConnectionId = c.id
+        WHERE c.providerId = ? AND c.applicationId = ? AND a.deletedAt IS NULL
+      ''',
+        [connection.providerId, connection.applicationId],
+      );
       final selectedAccountIds = <int>{};
 
       for (final link in normalized) {
-        final matchingIds = link.identificationHashes
-            .map((hash) => identityOwners[hash])
-            .whereType<int>()
-            .toSet();
+        if (link.currency != null) {
+          final currencies = await txn.query(
+            'currency',
+            where: 'mainCurrency = 1',
+          );
+          if (currencies.length != 1 ||
+              currencies.single['code'] != link.currency) {
+            throw const FormatException(
+              'Linked account must use the global currency',
+            );
+          }
+        }
+        final primary = link.primaryIdentificationHash;
+        final matchingIds = primary == null
+            ? link.identificationHashes
+                  .map((hash) => identityOwners[hash])
+                  .whereType<int>()
+                  .toSet()
+            : <int>{};
+        if (primary != null) {
+          for (final row in relatedAccounts) {
+            final sameConnection = row['ebConnectionId'] == connectionId;
+            final knownPrimary = row['primaryIdentificationHash'] as String?;
+            final legacyHashes = knownPrimary == null
+                ? _storedHashes(row)
+                : const <String>{};
+            final verified =
+                knownPrimary == primary ||
+                (knownPrimary == null &&
+                    legacyHashes.contains(primary) &&
+                    (legacyHashes.length == 1 ||
+                        (sameConnection && row['ebAccountUid'] == link.uid)));
+            if (verified) {
+              if (!sameConnection) _throwAlreadyLinked();
+              matchingIds.add(row['id'] as int);
+            } else if (knownPrimary == null && legacyHashes.contains(primary)) {
+              throw const BankReconciliationException(
+                BankReconciliationFailure.identityCollision,
+                'The existing account has no verified primary identification hash',
+              );
+            }
+          }
+        } else if (matchingIds.isEmpty &&
+            relatedAccounts.any(
+              (row) =>
+                  row['ebConnectionId'] != connectionId &&
+                  _legacyLinkMatches(row, link.identificationHashes),
+            )) {
+          _throwAlreadyLinked();
+        }
         if (matchingIds.length > 1) {
           throw const BankReconciliationException(
             BankReconciliationFailure.identityCollision,
@@ -301,18 +361,27 @@ class BankConnectionRepository {
         int accountId;
         if (matchingIds.length == 1) {
           accountId = matchingIds.single;
+          if (link.newAccount?.id case final int selected
+              when selected != accountId) {
+            throw const BankReconciliationException(
+              BankReconciliationFailure.identityCollision,
+              'Selected local account does not match the verified account identity',
+            );
+          }
         } else if (link.newAccount?.id case final int existingId) {
           final selectedRows = await txn.query(
             bankAccountTable,
             columns: [BankAccountFields.ebConnectionId],
-            where: '${BankAccountFields.id} = ?',
+            where:
+                '${BankAccountFields.id} = ? AND ${BankAccountFields.deletedAt} IS NULL',
             whereArgs: [existingId],
             limit: 1,
           );
           if (selectedRows.isEmpty ||
               (selectedRows.single[BankAccountFields.ebConnectionId] != null &&
-                  selectedRows.single[BankAccountFields.ebConnectionId] !=
-                      connectionId)) {
+                  (primary != null ||
+                      selectedRows.single[BankAccountFields.ebConnectionId] !=
+                          connectionId))) {
             throw const BankReconciliationException(
               BankReconciliationFailure.missingLocalAccount,
               'Selected local account belongs to another connection',
@@ -347,9 +416,16 @@ class BankConnectionRepository {
           {
             BankAccountFields.ebAccountUid: link.uid,
             BankAccountFields.ebConnectionId: connectionId,
-            BankAccountFields.identificationHash: sortedHashes.first,
+            BankAccountFields.identificationHash: primary ?? sortedHashes.first,
+            'primaryIdentificationHash': primary,
             BankAccountFields.identificationHashes: jsonEncode(sortedHashes),
             BankAccountFields.iban: link.iban,
+            BankAccountFields.availableBalance: null,
+            BankAccountFields.availableBalanceReadAt: null,
+            BankAccountFields.availableBalanceObservedAt: null,
+            BankAccountFields.availableBalanceReferenceDay: null,
+            if (link.currency != null)
+              BankAccountFields.currencyCode: link.currency,
             BankAccountFields.active: 1,
             BankAccountFields.updatedAt: DateTime.now()
                 .toUtc()
@@ -371,7 +447,7 @@ class BankConnectionRepository {
               '${BankAccountIdentityFields.bankAccountId} = ?',
           whereArgs: [connectionId, accountId],
         );
-        for (final hash in sortedHashes) {
+        for (final hash in primary == null ? sortedHashes : [primary]) {
           await txn.insert(bankAccountIdentityTable, {
             BankAccountIdentityFields.connectionId: connectionId,
             BankAccountIdentityFields.bankAccountId: accountId,
@@ -410,6 +486,27 @@ class BankConnectionRepository {
     });
   }
 
+  Set<String> _storedHashes(Map<String, Object?> row) {
+    final stored = row['identificationHashes'] as String?;
+    final first = row['identificationHash'] as String?;
+    return {
+      ?first,
+      if (stored != null) ...List<String>.from(jsonDecode(stored) as List),
+    };
+  }
+
+  bool _legacyLinkMatches(Map<String, Object?> row, Set<String> keys) {
+    final primary = row['primaryIdentificationHash'] as String?;
+    return primary == null
+        ? _storedHashes(row).any(keys.contains)
+        : keys.contains(primary);
+  }
+
+  Never _throwAlreadyLinked() => throw const BankReconciliationException(
+    BankReconciliationFailure.alreadyLinked,
+    'This bank account is already linked. Renew its existing connection.',
+  );
+
   Future<void> markStatus(int id, BankConnectionStatus status) async {
     final db = await _database;
     final changed = await db.update(
@@ -446,6 +543,24 @@ class BankConnectionRepository {
     if (changed != 1) {
       throw StateError('Bank connection $id has no previous remote connection');
     }
+  }
+
+  Future<void> discardEmptySession(int id, String remoteId) async {
+    final db = await _database;
+    await db.rawUpdate(
+      '''
+      UPDATE $bankConnectionTable
+      SET pendingSessionId = NULL, pendingAuthorizationId = NULL, pendingValidUntil = NULL,
+          status = CASE WHEN sessionId IS NULL THEN ? ELSE status END, updatedAt = ?
+      WHERE id = ? AND pendingSessionId = ?
+      ''',
+      [
+        BankConnectionStatus.revoked.code,
+        DateTime.now().toUtc().toIso8601String(),
+        id,
+        remoteId,
+      ],
+    );
   }
 
   Future<void> failStagedConnection(int id, BankConnectionStatus status) async {
@@ -556,6 +671,16 @@ class BankConnectionRepository {
     int connectionId,
     int accountId,
   ) async {
+    // Retained transaction projections become ordinary editable manual data.
+    for (final table in [
+      'bankRemoteTransaction',
+      'bankSyncState',
+      'bankSyncAudit',
+      'bankSyncCooldown',
+    ]) {
+      await txn.delete(table, where: 'accountId = ?', whereArgs: [accountId]);
+    }
+
     await txn.delete(
       bankAccountIdentityTable,
       where:
@@ -569,9 +694,15 @@ class BankConnectionRepository {
         BankAccountFields.ebAccountUid: null,
         BankAccountFields.ebConnectionId: null,
         BankAccountFields.identificationHash: null,
+        'primaryIdentificationHash': null,
         BankAccountFields.identificationHashes: null,
         BankAccountFields.iban: null,
         BankAccountFields.lastSyncAt: null,
+        BankAccountFields.availableBalance: null,
+        BankAccountFields.availableBalanceReadAt: null,
+        BankAccountFields.availableBalanceObservedAt: null,
+        BankAccountFields.availableBalanceReferenceDay: null,
+        BankAccountFields.currencyCode: null,
       },
       where: '${BankAccountFields.id} = ?',
       whereArgs: [accountId],

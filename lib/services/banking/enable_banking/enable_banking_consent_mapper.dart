@@ -52,6 +52,9 @@ class EnableBankingConsentMapper {
     EbSessionDetails value,
     BankingConnectionReference reference,
   ) {
+    final accountsByUid = {
+      for (final account in value.accountsData) account.uid: account,
+    };
     final identities = {
       for (final account in value.accountsData)
         account.uid: {
@@ -85,6 +88,7 @@ class EnableBankingConsentMapper {
             providerId: enableBankingId,
             remoteId: uid,
             identityKeys: identities[uid] ?? const {},
+            primaryIdentityKey: accountsByUid[uid]?.identificationHash,
           ),
       ],
       createdAt: value.created,
