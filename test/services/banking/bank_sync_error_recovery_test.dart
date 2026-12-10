@@ -123,9 +123,12 @@ void main() {
             .toList();
         return h.response({'transactions': rows});
       };
-      await h.service.syncAccount(1);
-      expect((await h.transactions()).first['amount'], 70.00);
+      final before = await h.transactions();
+      final result = await h.service.syncAccount(1);
+      expect(result.status, BankSyncStatus.partial);
+      expect(await h.transactions(), before);
       expect((await h.state())['openingMinor'], '30589');
+      expect(await h.total(), closeTo(222.75, 0.000001));
     },
   );
 
@@ -142,13 +145,19 @@ void main() {
   );
 
   test(
-    'EDGE07 new empty bank account with zero booked balance should initialize',
+    'EDGE07 empty unanchored history leaves the first sync incomplete',
     () async {
       h.pages = [[]];
       h.balance = '0.00';
       h.balanceMarker = null;
-      expect((await h.service.syncAccount(1)).completed, isTrue);
-      expect(await h.total(), 0);
+      final result = await h.service.syncAccount(1);
+      expect(result.status, BankSyncStatus.partial);
+      expect(result.warnings, contains('initial_balance_unverified'));
+      expect(await h.db.query('bankSyncState'), isEmpty);
+      final summary = await h.repository.latestResults(1);
+      expect(bankSyncNeedsAttention(summary), isTrue);
+      expect(bankSyncMessage(summary), contains('first sync is incomplete'));
+      expect(await h.transactions(), isEmpty);
     },
   );
 
@@ -188,14 +197,14 @@ void main() {
     },
   );
   test(
-    'empty account can later import its first credit without rebasing',
+    'first anchored credit establishes an opening after an empty response',
     () async {
       h.pages = [[]];
       h.balance = '0.00';
       h.balanceMarker = null;
       expect(
         (await h.service.syncAccount(1)).warnings,
-        contains('empty_account_history_unverified'),
+        contains('initial_balance_unverified'),
       );
       h.pages = [
         [
@@ -206,11 +215,11 @@ void main() {
           ),
         ],
       ];
-      h.balance = '20.00';
+      h.balance = '25.00';
       h.balanceMarker = 'first-credit';
       expect((await h.service.syncAccount(1)).completed, isTrue);
-      expect((await h.state())['openingMinor'], '0');
-      expect(await h.total(), 20);
+      expect((await h.state())['openingMinor'], '500');
+      expect(await h.total(), 25);
     },
   );
 
@@ -237,7 +246,7 @@ void main() {
   );
 
   test(
-    'old cancellation is fetched outside the previous seven day overlap',
+    'old cancellation is applied while the missing history remains incomplete',
     () async {
       await h.service.syncAccount(1);
       h.serverTime = DateTime.utc(2026, 12, 7, 12);
@@ -256,7 +265,8 @@ void main() {
       h.balance = '315.89';
       h.balanceMarker = 'new';
       final result = await h.service.syncAccount(1);
-      expect(result.completed, isTrue);
+      expect(result.status, BankSyncStatus.partial);
+      expect(result.warnings, contains('history_overlap_missing'));
       expect(result.cancelled, 1);
       expect(await h.transactions(), hasLength(1));
       expect(await h.total(), closeTo(315.89, 0.000001));
@@ -282,14 +292,16 @@ void main() {
       h.balance = '242.75';
       h.balanceMarker = 'recent';
       final result = await h.service.syncAccount(1);
-      expect(result.completed, isTrue);
+      expect(result.status, BankSyncStatus.partial);
       expect(result.warnings, contains('history_overlap_missing'));
+      expect(result.inserted, 1);
       expect(bankSyncNeedsAttention(BankSyncSummary([result])), isTrue);
       expect(
         bankSyncMessage(BankSyncSummary([result])),
         contains('Some transactions may be missing'),
       );
       expect((await h.state())['openingMinor'], '30589');
+      expect((await h.state())['checkpoint'], startsWith('2026-09-06'));
     },
   );
 }

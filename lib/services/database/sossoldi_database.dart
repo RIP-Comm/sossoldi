@@ -78,7 +78,7 @@ class SossoldiDatabase {
 
     // Get all table names
     final List<Map<String, dynamic>> tables = await db.rawQuery(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'",
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%' AND name <> 'bankSyncCooldown'",
     );
 
     List<List<dynamic>> allData = [];
@@ -162,9 +162,18 @@ class SossoldiDatabase {
       // Group rows by table
       Map<String, List<List<dynamic>>> tableData = {};
       for (int i = 1; i < rows.length; i++) {
+        if (rows[i].every((value) => value.toString().trim().isEmpty)) {
+          continue;
+        }
         final String tableName = rows[i][tableNameIndex].toString();
+        if (tableName == 'bankSyncCooldown') {
+          throw const FormatException('CSV contains transient bank sync data');
+        }
         tableData.putIfAbsent(tableName, () => [headers]);
         tableData[tableName]!.add(rows[i]);
+      }
+      if (tableData.isEmpty) {
+        throw const FormatException('CSV file contains no data rows');
       }
 
       // Import each table's data
@@ -173,6 +182,7 @@ class SossoldiDatabase {
           'bankRemoteTransaction',
           'bankSyncState',
           'bankSyncAudit',
+          'bankSyncCooldown',
         ]) {
           await txn.delete(table);
         }
@@ -406,6 +416,7 @@ class SossoldiDatabase {
         batch.execute('DROP TABLE IF EXISTS bankRemoteTransaction');
         batch.execute('DROP TABLE IF EXISTS bankSyncState');
         batch.execute('DROP TABLE IF EXISTS bankSyncAudit');
+        batch.execute('DROP TABLE IF EXISTS bankSyncCooldown');
         await batch.commit();
       });
     } catch (error) {
@@ -422,6 +433,7 @@ class SossoldiDatabase {
         batch.delete('bankRemoteTransaction');
         batch.delete('bankSyncState');
         batch.delete('bankSyncAudit');
+        batch.delete('bankSyncCooldown');
         batch.delete(bankAccountTable);
         batch.delete(transactionTable);
         batch.delete(recurringTransactionTable);

@@ -201,12 +201,14 @@ void main() {
       expect((await db.query(bankAccountTable)).single['currencyCode'], 'EUR');
       final account = (await db.query(bankAccountTable)).single;
       expect(account[BankAccountFields.ebAccountUid], 'account');
+      expect(account['primaryIdentificationHash'], 'primary');
+      expect(account['identificationHashes'], '["alias","primary"]');
       final identities = await db.query(bankAccountIdentityTable);
       expect(
         identities
             .map((row) => row[BankAccountIdentityFields.identificationHash])
             .toSet(),
-        {'primary', 'alias'},
+        {'primary'},
       );
       await lifecycle().revoke(active);
       expect(

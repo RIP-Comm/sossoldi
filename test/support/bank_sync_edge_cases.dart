@@ -39,7 +39,8 @@ final syncAuditCases = <String, Future<void> Function(BankSyncHarness)>{
         h.balance = '0.00';
         h.balanceMarker = null;
         expect((await h.service.syncAccount(1)).completed, isTrue);
-        expect(await h.total(), 0);
+        expect(await h.transactions(), isEmpty);
+        expect((await h.state())['openingMinor'], isNull);
       },
   'SYNC04 zero booked balance with cancelled-only history is importable':
       (h) async {
@@ -49,7 +50,8 @@ final syncAuditCases = <String, Future<void> Function(BankSyncHarness)>{
         h.balance = '0.00';
         h.balanceMarker = null;
         expect((await h.service.syncAccount(1)).completed, isTrue);
-        expect(await h.total(), 0);
+        expect(await h.transactions(), isEmpty);
+        expect((await h.state())['openingMinor'], isNull);
       },
   'SYNC05 malformed balance offset hour 25 is rejected': (h) async {
     h.intercept = (r) async => r.url.path.endsWith('/balances')
@@ -65,8 +67,12 @@ final syncAuditCases = <String, Future<void> Function(BankSyncHarness)>{
             ],
           })
         : null;
-    expect((await h.service.syncAccount(1)).completed, isFalse);
-    expect(await h.transactions(), isEmpty);
+    expect(
+      (await h.service.syncAccount(1)).warnings,
+      contains('bank_balance_fetch_failed'),
+    );
+    expect(await h.transactions(), hasLength(1));
+    expect((await h.state())['openingMinor'], isNull);
   },
   'SYNC06 malformed balance offset minute 99 is rejected': (h) async {
     h.intercept = (r) async => r.url.path.endsWith('/balances')
@@ -82,8 +88,12 @@ final syncAuditCases = <String, Future<void> Function(BankSyncHarness)>{
             ],
           })
         : null;
-    expect((await h.service.syncAccount(1)).completed, isFalse);
-    expect(await h.transactions(), isEmpty);
+    expect(
+      (await h.service.syncAccount(1)).warnings,
+      contains('bank_balance_fetch_failed'),
+    );
+    expect(await h.transactions(), hasLength(1));
+    expect((await h.state())['openingMinor'], isNull);
   },
   'SYNC07 late failure from previous provider never changes replacement provider':
       (h) async {
@@ -116,15 +126,18 @@ final syncAuditCases = <String, Future<void> Function(BankSyncHarness)>{
     expect(await h.transactions(), isEmpty);
     expect(await h.db.query('bankRemoteTransaction'), isEmpty);
   },
-  'SYNC10 corrected direction changes debit into credit without changing opening':
+  'SYNC10 a direction change with a reused reference is ambiguous even if the opening would match':
       (h) async {
         await h.service.syncAccount(1);
         h.pages = [
           [bankRecord(indicator: 'CRDT')],
         ];
         h.balance = '379.03';
-        expect((await h.service.syncAccount(1)).completed, isTrue);
-        expect((await h.transactions()).single['type'], 'IN');
+        expect(
+          (await h.service.syncAccount(1)).warnings,
+          contains('ambiguous_transaction_identity'),
+        );
+        expect((await h.transactions()).single['type'], 'OUT');
         expect((await h.state())['openingMinor'], '30589');
       },
   'SYNC11 malformed leap day rejects the whole batch': (h) async {

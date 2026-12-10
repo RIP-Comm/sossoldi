@@ -18,6 +18,9 @@ import '0007_add_deleted_at.dart';
 import '0008_add_bank_consent_lifecycle.dart';
 import '0009_add_bank_sync_integrity.dart';
 import '0010_add_available_bank_balance.dart';
+import '0011_add_bank_sync_recovery.dart';
+import '0012_add_verified_bank_identity.dart';
+import '0013_guard_bank_sync_snapshots.dart';
 
 import '../migration_base.dart';
 
@@ -37,6 +40,9 @@ List<Migration> getMigrations() {
     AddBankConsentLifecycle(),
     AddBankSyncIntegrity(),
     AddAvailableBankBalance(),
+    AddBankSyncRecovery(),
+    AddVerifiedBankIdentity(),
+    GuardBankSyncSnapshots(),
   ];
 }
 

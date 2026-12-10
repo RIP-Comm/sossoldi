@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io' show HttpDate, HttpException;
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -18,6 +19,12 @@ import 'models/eb_session_details.dart';
 import 'models/eb_transactions_page.dart';
 
 const _kBaseUrl = 'https://api.enablebanking.com';
+const _maxAccountResponseBytes = 16 * 1024 * 1024;
+
+// Keep decimal lexemes intact before jsonDecode converts JSON numbers into doubles.
+final _jsonAmounts = RegExp(
+  r'("(?:[^"\\]|\\.)*")(\s*:\s*)(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)|"(?:[^"\\]|\\.)*"',
+);
 
 String _formatDate(DateTime date) {
   final year = date.year.toString().padLeft(4, '0');
@@ -79,6 +86,7 @@ class EnableBankingApi {
       statusCode: response.statusCode,
       error: code,
       message: rawMessage is String ? rawMessage : null,
+      suggestedHistoryFrom: _suggestedHistoryFrom(body?['detail']),
       kind: kind,
       retryAfter:
           _retryAfter(
@@ -90,6 +98,15 @@ class EnableBankingApi {
               ? const Duration(hours: 6)
               : null),
     );
+  }
+
+  DateTime? _suggestedHistoryFrom(Object? detail) {
+    final raw = detail is Map<String, dynamic> ? detail['date_from'] : null;
+    if (raw is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) {
+      return null;
+    }
+    final day = DateTime.tryParse('${raw}T00:00:00Z');
+    return day?.toIso8601String().substring(0, 10) == raw ? day : null;
   }
 
   Duration? _retryAfter(http.Response response, {required bool rateLimited}) {
@@ -156,9 +173,19 @@ class EnableBankingApi {
     }
   }
 
-  Map<String, dynamic> _decodeObject(http.Response response) {
+  Map<String, dynamic> _decodeObject(
+    http.Response response, {
+    bool exactAmounts = false,
+  }) {
     try {
-      return jsonDecode(response.body) as Map<String, dynamic>;
+      final body = exactAmounts
+          ? response.body.replaceAllMapped(_jsonAmounts, (match) {
+              final key = match[1];
+              if (key == null || jsonDecode(key) != 'amount') return match[0]!;
+              return '$key${match[2]}"${match[3]}"';
+            })
+          : response.body;
+      return jsonDecode(body) as Map<String, dynamic>;
     } catch (error) {
       throw EnableBankingException(
         statusCode: response.statusCode,
@@ -287,11 +314,31 @@ class EnableBankingApi {
     await _delete('/sessions/${Uri.encodeComponent(sessionId)}');
   }
 
+  Future<http.Response> _readAccountResponse(http.Request request) async {
+    final response = await _client.send(request);
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > _maxAccountResponseBytes) {
+        throw const EnableBankingException(
+          message: 'Enable Banking response exceeds the byte limit',
+          kind: EnableBankingFailureKind.invalidResponse,
+        );
+      }
+      bytes.add(chunk);
+    }
+    return http.Response.bytes(
+      bytes.takeBytes(),
+      response.statusCode,
+      headers: response.headers,
+    );
+  }
+
   Future<Map<String, dynamic>> _getAccountData(
     String path,
-    Map<String, String> psuHeaders, [
+    Map<String, String> psuHeaders, {
     Map<String, String>? query,
-  ]) async {
+    bool exactAmounts = false,
+  }) async {
     if (psuHeaders.entries.any(
       (entry) =>
           !RegExp(r'^psu-[a-z0-9-]+$').hasMatch(entry.key.toLowerCase()) ||
@@ -301,11 +348,19 @@ class EnableBankingApi {
       throw const FormatException('Invalid PSU header');
     }
     final uri = Uri.parse('$_kBaseUrl$path').replace(queryParameters: query);
-    final response = await _request(
-      _client.get(uri, headers: {...await _headers(), ...psuHeaders}),
-    );
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers.addAll({...await _headers(), ...psuHeaders});
+    final response = await _request(_readAccountResponse(request));
     _check(response, backgroundAccountRead: psuHeaders.isEmpty);
-    final json = _decodeObject(response);
+    if (response.statusCode != 200) {
+      throw EnableBankingException(
+        statusCode: response.statusCode,
+        message: 'Unexpected Enable Banking account response status',
+        kind: EnableBankingFailureKind.invalidResponse,
+      );
+    }
+    final json = _decodeObject(response, exactAmounts: exactAmounts);
     try {
       json['_server_date'] = HttpDate.parse(
         response.headers['date'] ?? '',
@@ -330,14 +385,48 @@ class EnableBankingApi {
   Future<List<EbBalance>> getBalances(
     String accountUid, {
     Map<String, String> psuHeaders = const {},
+    bool allowPartial = false,
   }) async {
     final json = await _getAccountData(
       '/accounts/${Uri.encodeComponent(accountUid)}/balances',
       psuHeaders,
     );
-    return (json['balances'] as List)
-        .map((e) => EbBalance.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final balances = <EbBalance>[];
+    final raw = json['balances'] as List;
+    final serverTime = DateTime.tryParse(json['_server_date'] as String? ?? '');
+    for (final entry in raw) {
+      try {
+        final balance = EbBalance.fromJson(entry as Map<String, dynamic>);
+        if (serverTime != null &&
+            const {
+              'CLAV',
+              'ITAV',
+              'CLBD',
+              'ITBD',
+            }.contains(balance.balanceType)) {
+          final observed = balance.lastChangeDateTime;
+          if (observed != null &&
+                  !observed.isBefore(
+                    serverTime.add(const Duration(seconds: 1)),
+                  ) ||
+              balance.referenceDate?.isAfter(
+                    serverTime.add(const Duration(hours: 14)),
+                  ) ==
+                  true) {
+            throw const FormatException('Balance date is in the future');
+          }
+        }
+        balances.add(balance);
+      } on FormatException {
+        if (!allowPartial) rethrow;
+      } on TypeError {
+        if (!allowPartial) rethrow;
+      }
+    }
+    if (raw.isNotEmpty && balances.isEmpty) {
+      throw const FormatException('No valid bank balances');
+    }
+    return balances;
   }
 
   /// Treats [dateFrom] and [dateTo] as calendar dates, preserving their year, month and day without timezone conversion.
@@ -350,11 +439,13 @@ class EnableBankingApi {
     String? strategy,
     Map<String, String> psuHeaders = const {},
     bool collectRejectedRecords = false,
+    bool forLedger = false,
   }) async {
     final json = await _getAccountData(
       '/accounts/${Uri.encodeComponent(accountUid)}/transactions',
       psuHeaders,
-      {
+      exactAmounts: forLedger,
+      query: {
         if (dateFrom != null) 'date_from': _formatDate(dateFrom),
         if (dateTo != null) 'date_to': _formatDate(dateTo),
         'continuation_key': ?continuationKey,
@@ -365,6 +456,7 @@ class EnableBankingApi {
     return EbTransactionsPage.fromJson(
       json,
       collectRejectedRecords: collectRejectedRecords,
+      forLedger: forLedger,
     );
   }
 }

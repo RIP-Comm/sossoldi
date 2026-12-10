@@ -50,5 +50,6 @@ Future<BankAuthorizationContext> readEnableBankingAuthorizationContext(
     providerId: enableBankingId,
     applicationId: config.appId,
     redirectUri: config.redirectUri,
+    credentialFingerprint: credentials.fingerprint,
   );
 });

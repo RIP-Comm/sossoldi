@@ -25,10 +25,15 @@ class BankingBackupPolicy {
       sanitized[BankAccountFields.lastSyncAt] = null;
       sanitized.remove(BankAccountFields.availableBalance);
       sanitized.remove(BankAccountFields.availableBalanceReadAt);
+      sanitized.remove(BankAccountFields.availableBalanceObservedAt);
+      sanitized.remove(BankAccountFields.availableBalanceReferenceDay);
     }
     if (table == 'bankSyncState') {
       sanitized['checkpoint'] = null;
       sanitized['completedAt'] = null;
+      if (sanitized.containsKey('fullHistoryAt')) {
+        sanitized['fullHistoryAt'] = null;
+      }
     }
     return sanitized;
   }

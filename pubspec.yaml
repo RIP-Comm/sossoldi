@@ -17,6 +17,7 @@ dependencies:
   app_links: ^6.3.0
   basic_utils: ^5.7.0
   collection: ^1.19.1
+  crypto: ^3.0.6
   csv: ^6.0.0
   cupertino_icons: ^1.0.8
   dart_jsonwebtoken: ^2.14.0

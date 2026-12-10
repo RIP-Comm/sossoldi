@@ -86,6 +86,17 @@ String bankAccountCount(int count) =>
     '$count ${count == 1 ? 'account' : 'accounts'}';
 
 String bankSyncMessage(BankSyncSummary result) {
+  final message = _bankSyncMessage(result);
+  if (result.status != BankSyncStatus.partial) return message;
+  final savedChanges = result.accounts.any(
+    (account) => account.inserted + account.updated + account.cancelled > 0,
+  );
+  return savedChanges
+      ? 'Verified transaction changes were saved. $message'
+      : message;
+}
+
+String _bankSyncMessage(BankSyncSummary result) {
   final warnings = result.accounts
       .expand((account) => account.warnings)
       .toSet();
@@ -126,6 +137,22 @@ String bankSyncMessage(BankSyncSummary result) {
   }
   if (warnings.contains('api_rateLimited')) {
     return 'The bank is receiving too many requests. Try again later.';
+  }
+  if (warnings.contains('earlier_history_unverified') ||
+      warnings.contains('extended_history_incomplete')) {
+    return 'Earlier transactions could not be verified. Sync again later to finish checking your bank history.';
+  }
+  if (warnings.any(
+    {
+      'ambiguous_transaction_identity',
+      'undated_booked_records',
+      'future_booked_records',
+    }.contains,
+  )) {
+    return 'Some transactions are still awaiting verification. Sync again later.';
+  }
+  if (warnings.contains('bank_balance_fetch_failed')) {
+    return 'The bank balance could not be retrieved. Try syncing again later.';
   }
   if (warnings.contains('bank_balance_unavailable') ||
       warnings.contains('opening_balance_unverified')) {
@@ -177,6 +204,7 @@ bool bankSyncNeedsAttention(BankSyncSummary result) => result.accounts.any(
           'bank_default_history_fallback',
           'balance_mismatch',
           'history_overlap_missing',
+          'bank_balance_fetch_failed',
         }.contains,
       ),
 );

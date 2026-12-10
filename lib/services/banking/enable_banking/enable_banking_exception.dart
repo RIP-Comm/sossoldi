@@ -19,6 +19,7 @@ class EnableBankingException implements Exception {
   final String? message;
   final EnableBankingFailureKind kind;
   final Duration? retryAfter;
+  final DateTime? suggestedHistoryFrom;
 
   const EnableBankingException({
     this.statusCode,
@@ -26,6 +27,7 @@ class EnableBankingException implements Exception {
     this.message,
     this.kind = EnableBankingFailureKind.unknown,
     this.retryAfter,
+    this.suggestedHistoryFrom,
   });
 
   bool get isRetryable => switch (kind) {

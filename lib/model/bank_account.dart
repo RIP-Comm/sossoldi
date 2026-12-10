@@ -26,6 +26,8 @@ class BankAccountFields extends BaseEntityFields {
   static String currencyCode = 'currencyCode';
   static const availableBalance = 'availableBalance';
   static const availableBalanceReadAt = 'availableBalanceReadAt';
+  static const availableBalanceObservedAt = 'availableBalanceObservedAt';
+  static const availableBalanceReferenceDay = 'availableBalanceReferenceDay';
 
   static final List<String> allFields = [
     BaseEntityFields.id,

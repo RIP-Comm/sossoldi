@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../storage/banking_secure_storage.dart';
@@ -46,6 +48,8 @@ class _SetupWrites {
 class EnableBankingCredentials {
   final EnableBankingConfig config;
   final String privateKeyPem;
+  String get fingerprint =>
+      sha256.convert(utf8.encode(privateKeyPem)).toString();
 
   const EnableBankingCredentials({
     required this.config,

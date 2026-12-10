@@ -19,6 +19,7 @@ Future<T> withEnableBankingErrors<T>(Future<T> Function() operation) async {
             const {
               'WRONG_TRANSACTIONS_PERIOD',
               'DATE_FROM_IN_FUTURE',
+              'PERIOD_INVALID',
             }.contains(error.error?.toUpperCase())
         ? BankingFailure.unsupportedHistoryPeriod
         : switch (error.kind) {
@@ -55,6 +56,8 @@ Future<T> withEnableBankingErrors<T>(Future<T> Function() operation) async {
       providerId: id,
       failure: failure,
       retryAfter: error.retryAfter,
+      suggestedHistoryFrom: error.suggestedHistoryFrom,
+      tryShorterHistory: error.error?.toUpperCase() == 'PERIOD_INVALID',
     );
   } on EnableBankingAuthException {
     throw const BankingException(

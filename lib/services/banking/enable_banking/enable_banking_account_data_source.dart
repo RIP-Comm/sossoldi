@@ -44,6 +44,7 @@ class EnableBankingAccountDataSource implements BankAccountDataSource {
       (await _api.getBalances(
         reference.remoteId,
         psuHeaders: context.psuHeaders,
+        allowPartial: true,
       )).map(_data.balance),
     );
   });
@@ -81,6 +82,7 @@ class EnableBankingAccountDataSource implements BankAccountDataSource {
       BankingTransactionStatus.rejected => 'RJCT',
       BankingTransactionStatus.held => 'HOLD',
       BankingTransactionStatus.scheduled => 'SCHD',
+      BankingTransactionStatus.other => 'OTHR',
       _ => null,
     };
     return _data.transactions(
@@ -95,8 +97,10 @@ class EnableBankingAccountDataSource implements BankAccountDataSource {
             : null,
         psuHeaders: query.context.psuHeaders,
         collectRejectedRecords: query.collectRejectedRecords,
+        forLedger: query.forLedger,
       ),
       collectRejectedRecords: query.collectRejectedRecords,
+      forLedger: query.forLedger,
     );
   });
 }

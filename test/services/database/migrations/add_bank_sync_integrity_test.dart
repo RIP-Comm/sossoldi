@@ -109,11 +109,33 @@ void main() {
     );
   }
 
-  for (final legacy in [false, true]) {
+  for (final (legacy, sourceVersion) in [
+    (false, 8),
+    (true, 8),
+    (true, 10),
+    (true, 11),
+    (true, 12),
+  ]) {
     test(
-      '${legacy ? 'legacy PR3' : 'PR2 provider'} v8 upgrades without losing identities, money or local edits',
+      '${legacy ? 'bank ledger' : 'PR2 provider'} v$sourceVersion upgrades without losing identities, money or local edits',
       () async {
-        final before = await createV8(legacy: legacy);
+        var before = await createV8(legacy: legacy);
+        if (sourceVersion > 8) {
+          await before.close();
+          before = await databaseFactoryFfi.openDatabase(
+            path,
+            options: OpenDatabaseOptions(
+              version: sourceVersion,
+              onUpgrade: manager.migrate,
+            ),
+          );
+        }
+        if (sourceVersion == 11) {
+          await before.update('bankSyncState', {
+            'strategy': 'default',
+            'fullHistoryAt': '2026-09-07T12:00:00Z',
+          });
+        }
         final transactions = await before.query('transaction');
         final ledger = legacy
             ? await before.query('bankRemoteTransaction')
@@ -143,7 +165,24 @@ void main() {
             'session',
           );
           expect(await db.query('bankRemoteTransaction'), ledger ?? isEmpty);
-          expect(await db.query('bankSyncState'), state ?? isEmpty);
+          expect(
+            await db.query('bankSyncState'),
+            state == null
+                ? isEmpty
+                : [
+                    for (final row in state)
+                      {
+                        ...row,
+                        'fullHistoryAt': sourceVersion == 11
+                            ? null
+                            : row['completedAt'],
+                        'appliedAt': row['completedAt'],
+                        'balanceObservedAt': null,
+                        'balanceReferenceDay': null,
+                      },
+                  ],
+          );
+          expect(await db.query('bankSyncCooldown'), isEmpty);
           if (legacy) {
             await expectLater(
               db.update('transaction', {'amount': 100}, where: 'id = 1'),
@@ -195,6 +234,40 @@ void main() {
         );
       } finally {
         await unchanged.close();
+      }
+    },
+  );
+  test(
+    'a legacy zero with an empty ledger no longer locks the opening after upgrade',
+    () async {
+      final seed = await createV8(legacy: true);
+      await seed.close();
+      final previous = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(version: 12, onUpgrade: manager.migrate),
+      );
+      await previous.delete('transaction');
+      await previous.delete('bankRemoteTransaction');
+      await previous.update('bankSyncState', {
+        'balanceMinor': '0',
+        'openingMinor': '0',
+        'projectedOpening': 0,
+      });
+      await previous.close();
+      final db = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: manager.latestVersion,
+          onUpgrade: manager.migrate,
+        ),
+      );
+      try {
+        final state = (await db.query('bankSyncState')).single;
+        expect(state['openingMinor'], isNull);
+        expect(state['projectedOpening'], isNull);
+        expect(state['revision'], 3);
+      } finally {
+        await db.close();
       }
     },
   );

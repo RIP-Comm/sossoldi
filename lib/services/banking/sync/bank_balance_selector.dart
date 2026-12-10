@@ -6,48 +6,117 @@ class BankBalanceSnapshot {
   final BankMoney money;
   final DateTime at;
 
-  const BankBalanceSnapshot(this.money, this.at);
+  final DateTime? observedAt;
+  final DateTime? referenceDay;
+
+  const BankBalanceSnapshot(
+    this.money,
+    this.at, {
+    this.observedAt,
+    this.referenceDay,
+  });
 }
 
 BankMoney? selectAvailableBalance(
   List<BankingBalance> balances,
   String currency,
+) => selectAvailableSnapshot(
+  balances,
+  currency,
+  DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+)?.money;
+
+BankBalanceSnapshot? selectAvailableSnapshot(
+  List<BankingBalance> balances,
+  String currency,
+  DateTime readAt,
 ) {
-  final matching = balances.where(
-    (balance) => balance.amount.currency == currency,
-  );
-  final interim = matching.where(
-    (balance) => balance.kind == BankingBalanceKind.interimAvailable,
-  );
-  final candidates = interim.isNotEmpty
-      ? interim
-      : matching.where(
-          (balance) => balance.kind == BankingBalanceKind.available,
-        );
-  BankMoney? selected;
-  for (final balance in candidates) {
-    final BankMoney money;
+  final candidates = <({BankBalanceSnapshot snapshot, bool interim})>[];
+  for (final balance in balances) {
+    if (balance.amount.currency != currency ||
+        (balance.kind != BankingBalanceKind.interimAvailable &&
+            balance.kind != BankingBalanceKind.available)) {
+      continue;
+    }
     try {
-      money = BankMoney.parse(balance.amount.decimalAmount, currency);
+      final money = BankMoney.parse(balance.amount.decimalAmount, currency);
       money.projection;
+      candidates.add((
+        snapshot: BankBalanceSnapshot(
+          money,
+          readAt,
+          observedAt: balance.observedAt,
+          referenceDay: balance.referenceDate,
+        ),
+        interim: balance.kind == BankingBalanceKind.interimAvailable,
+      ));
     } on FormatException {
-      return null;
+      continue;
     }
-    if (selected != null && selected.minorUnits != money.minorUnits) {
-      return null;
-    }
-    selected = money;
   }
-  return selected;
+  DateTime? sourceTime(BankBalanceSnapshot value) =>
+      value.observedAt ?? value.referenceDay;
+  final newest = candidates
+      .map((item) => sourceTime(item.snapshot))
+      .nonNulls
+      .fold<DateTime?>(
+        null,
+        (latest, time) =>
+            latest == null || time.isAfter(latest) ? time : latest,
+      );
+  final current = candidates.where(
+    (item) => sourceTime(item.snapshot) == newest,
+  );
+  final preferred = current.any((item) => item.interim)
+      ? current.where((item) => item.interim)
+      : current;
+  final first = preferred.firstOrNull?.snapshot;
+  if (first == null ||
+      preferred.any(
+        (item) => item.snapshot.money.minorUnits != first.money.minorUnits,
+      )) {
+    return null;
+  }
+  return first;
 }
 
-/// Reconciliation uses booked balances whose last entry is in this fetched batch.
+bool hasUnanchoredZeroBookedBalance(
+  List<BankingBalance> balances,
+  String currency,
+) {
+  final entries = balances.where(
+    (balance) =>
+        balance.amount.currency == currency &&
+        (balance.kind == BankingBalanceKind.closingBooked ||
+            balance.kind == BankingBalanceKind.interimBooked),
+  );
+  return entries.isNotEmpty &&
+      entries.every((balance) {
+        try {
+          return BankRemoteTransaction.normalizeId(
+                    balance.lastCommittedEntryId,
+                  ) ==
+                  null &&
+              BankMoney.parse(
+                    balance.amount.decimalAmount,
+                    currency,
+                  ).minorUnits ==
+                  BigInt.zero;
+        } on FormatException {
+          return false;
+        }
+      });
+}
+
+/// A booked balance needs a matching entry or a verifiable closing date.
 BankBalanceSnapshot? selectBankBalance(
   List<BankingBalance> balances,
   List<BankRemoteTransaction> transactions,
   String currency,
-  DateTime? serverTime,
-) {
+  DateTime? serverTime, {
+  bool hasVerifiedOpening = false,
+  bool completeHistory = false,
+}) {
   if (serverTime == null) return null;
   final booked = transactions.where((item) => item.status == 'BOOK').toList();
   final candidates = <BankBalanceSnapshot>[];
@@ -63,28 +132,41 @@ BankBalanceSnapshot? selectBankBalance(
       balance.lastCommittedEntryId,
     );
     final reference = balance.referenceDate;
+    final observed = balance.observedAt;
+    final referenceDay = reference == null
+        ? null
+        : DateTime.utc(reference.year, reference.month, reference.day);
+    if (referenceDay != null && referenceDay.isAfter(serverTime)) continue;
+    final referenceEnd = referenceDay?.add(
+      const Duration(days: 1, seconds: -1),
+    );
     final at =
-        balance.observedAt ??
-        (reference == null
-            ? null
-            : DateTime.utc(
-                reference.year,
-                reference.month,
-                reference.day,
-                23,
-                59,
-                59,
-              ));
+        referenceDay != null &&
+            (observed == null || observed.isBefore(referenceDay))
+        ? (referenceEnd!.isAfter(serverTime) ? serverTime : referenceEnd)
+        : observed;
     if (at == null ||
         at.isAfter(serverTime) ||
         serverTime.difference(at) > const Duration(days: 2)) {
       continue;
     }
     if (booked.any((item) => item.date.isAfter(at))) continue;
-    final money = BankMoney.parse(balance.amount.decimalAmount, currency);
-    final emptyZero =
-        booked.isEmpty && marker == null && money.minorUnits == BigInt.zero;
-    if (!emptyZero) {
+    final BankMoney money;
+    try {
+      money = BankMoney.parse(balance.amount.decimalAmount, currency);
+      money.projection;
+    } on FormatException {
+      continue;
+    }
+    final closedDay =
+        referenceEnd != null &&
+        referenceEnd.isBefore(serverTime) &&
+        serverTime.difference(referenceEnd) <= const Duration(days: 2) &&
+        balance.kind == BankingBalanceKind.closingBooked &&
+        (hasVerifiedOpening || (completeHistory && booked.isNotEmpty)) &&
+        booked.every((item) => !item.date.isAfter(referenceDay!));
+    final dateAnchored = marker == null && closedDay;
+    if (!dateAnchored) {
       if (marker == null ||
           !booked.any((item) => item.entryReference == marker)) {
         continue;
@@ -93,9 +175,22 @@ BankBalanceSnapshot? selectBankBalance(
           .firstWhere((item) => item.entryReference == marker)
           .date;
       if (booked.any((item) => item.date.isAfter(markerDate))) continue;
+      // A timestamp within the booking day cannot order other postings dated that day.
+      if (at.isBefore(markerDate.add(const Duration(days: 1))) &&
+          booked.any(
+            (item) => item.entryReference != marker && item.date == markerDate,
+          )) {
+        continue;
+      }
     }
-    money.projection;
-    candidates.add(BankBalanceSnapshot(money, at));
+    candidates.add(
+      BankBalanceSnapshot(
+        money,
+        dateAnchored ? referenceEnd : at,
+        observedAt: observed,
+        referenceDay: referenceDay,
+      ),
+    );
   }
   candidates.sort((first, second) => second.at.compareTo(first.at));
   if (candidates.isEmpty) return null;

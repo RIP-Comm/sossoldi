@@ -8,6 +8,7 @@ enum BankingTransactionStatus {
   rejected,
   held,
   scheduled,
+  other,
   unknown,
 }
 
@@ -53,6 +54,7 @@ class BankingTransactionQuery {
   final BankingHistoryStrategy strategy;
   final BankingRequestContext context;
   final bool collectRejectedRecords;
+  final bool forLedger;
 
   const BankingTransactionQuery({
     this.dateFrom,
@@ -62,6 +64,7 @@ class BankingTransactionQuery {
     this.strategy = BankingHistoryStrategy.standard,
     this.context = const BankingRequestContext(),
     this.collectRejectedRecords = false,
+    this.forLedger = false,
   });
 }
 
@@ -70,11 +73,13 @@ class BankingTransactionsPage {
   final String? nextCursor;
   final DateTime? serverTime;
   final int rejectedRecords;
+  final int? rawRecords;
 
   BankingTransactionsPage({
     required List<BankingTransaction> transactions,
     this.nextCursor,
     this.serverTime,
     this.rejectedRecords = 0,
+    this.rawRecords,
   }) : transactions = List.unmodifiable(transactions);
 }
