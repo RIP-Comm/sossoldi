@@ -117,7 +117,7 @@ class _GraphsPageState extends ConsumerState<GraphsPage> {
                       text: TextSpan(
                         children: [
                           TextSpan(
-                            text: series?.endBalance.toCurrency() ?? '0',
+                            text: series?.endBalance.toGroupedCurrency() ?? '0',
                             style: Theme.of(context).textTheme.headlineLarge
                                 ?.copyWith(color: transferColor),
                           ),
