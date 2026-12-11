@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../model/bank_account.dart';
 import '../../model/bank_connection.dart';
+import '../../model/base_entity.dart';
 import '../../model/budget.dart';
 import '../../model/category_transaction.dart';
 import '../../model/currency.dart';
@@ -46,7 +47,37 @@ enum CsvImportError {
   dateInvalid('CSV-DATE-INVALID'),
 
   /// Codice non ammesso (tipo, ricorrenza...).
-  valueNotAllowed('CSV-VALUE-NOT-ALLOWED');
+  valueNotAllowed('CSV-VALUE-NOT-ALLOWED'),
+
+  /// Due righe della stessa tabella con lo stesso id.
+  idDuplicate('CSV-ID-DUPLICATE'),
+
+  /// Importo negativo.
+  amountNegative('CSV-AMOUNT-NEGATIVE'),
+
+  /// Id di conto inesistente.
+  accountNotFound('CSV-ACCOUNT-NOT-FOUND'),
+
+  /// Id di categoria inesistente.
+  categoryNotFound('CSV-CATEGORY-NOT-FOUND'),
+
+  /// Una categoria è genitore di se stessa, anche indirettamente.
+  categoryParentLoop('CSV-CATEGORY-PARENT-LOOP'),
+
+  /// Trasferimento senza conto di destinazione.
+  transferDestinationMissing('CSV-TRANSFER-DESTINATION-MISSING'),
+
+  /// Entrata o uscita con un conto di destinazione.
+  transferDestinationUnexpected('CSV-TRANSFER-DESTINATION-UNEXPECTED'),
+
+  /// Più di un conto principale.
+  mainAccountMultiple('CSV-MAIN-ACCOUNT-MULTIPLE'),
+
+  /// Più di una valuta principale.
+  mainCurrencyMultiple('CSV-MAIN-CURRENCY-MULTIPLE'),
+
+  /// Il database rifiuta una riga che ha superato gli altri controlli.
+  databaseRejected('CSV-DATABASE-REJECTED');
 
   const CsvImportError(this.code);
 
@@ -233,6 +264,8 @@ class SossoldiCsvReader {
       _fail(CsvImportError.fileEmpty, 'The file contains no data rows.');
     }
 
+    _checkDuplicateIds(data);
+    _checkConsistency(data);
     _throwIfAny();
     return data;
   }
@@ -378,6 +411,217 @@ class SossoldiCsvReader {
     if (day < 1 || day > DateTime.utc(year, month + 1, 0).day) return false;
     return part(4) <= 23 && part(5) <= 59 && part(6) <= 59;
   }
+
+  void _checkDuplicateIds(Map<String, List<CsvImportRow>> data) {
+    for (final MapEntry(key: table, value: rows) in data.entries) {
+      final firstRow = <Object, int>{};
+      for (final row in rows) {
+        final id = row.values[BaseEntityFields.id];
+        if (id == null) continue;
+        final previous = firstRow[id];
+        if (previous != null) {
+          _add(
+            CsvImportError.idDuplicate,
+            'id $id is already used on row $previous.',
+            row: row.row,
+            table: table,
+            column: BaseEntityFields.id,
+          );
+        } else {
+          firstRow[id] = row.row;
+        }
+      }
+    }
+  }
+
+  void _checkConsistency(Map<String, List<CsvImportRow>> data) {
+    final accounts = _ids(data[bankAccountTable]);
+    final categories = _ids(data[categoryTransactionTable]);
+
+    void reference(
+      CsvImportRow row,
+      String table,
+      String column,
+      String target,
+    ) {
+      final id = row.values[column];
+      final isAccount = target == bankAccountTable;
+      if (id == null || (isAccount ? accounts : categories).contains(id)) {
+        return;
+      }
+      _add(
+        isAccount
+            ? CsvImportError.accountNotFound
+            : CsvImportError.categoryNotFound,
+        'There is no ${isAccount ? 'account' : 'category'} with id $id. '
+        'Add it to the $target rows or fix the id.',
+        row: row.row,
+        table: table,
+        column: column,
+      );
+    }
+
+    void notNegative(CsvImportRow row, String table, String column) {
+      final value = row.values[column];
+      if (value is num && value < 0) {
+        _add(
+          CsvImportError.amountNegative,
+          '$value is negative. Amounts are always positive: the type '
+          '(IN, OUT, TRSF) gives the direction.',
+          row: row.row,
+          table: table,
+          column: column,
+        );
+      }
+    }
+
+    for (final row in data[transactionTable] ?? const <CsvImportRow>[]) {
+      const table = transactionTable;
+      notNegative(row, table, TransactionFields.amount);
+      reference(row, table, TransactionFields.idBankAccount, bankAccountTable);
+      reference(
+        row,
+        table,
+        TransactionFields.idBankAccountTransfer,
+        bankAccountTable,
+      );
+      reference(
+        row,
+        table,
+        TransactionFields.idCategory,
+        categoryTransactionTable,
+      );
+
+      final type = row.values[TransactionFields.type];
+      final to = row.values[TransactionFields.idBankAccountTransfer];
+      if (type == TransactionType.transfer.code) {
+        if (to == null) {
+          _add(
+            CsvImportError.transferDestinationMissing,
+            'A transfer (TRSF) needs the destination account id in '
+            '"${TransactionFields.idBankAccountTransfer}".',
+            row: row.row,
+            table: table,
+            column: TransactionFields.idBankAccountTransfer,
+          );
+        }
+      } else if (type != null && to != null) {
+        _add(
+          CsvImportError.transferDestinationUnexpected,
+          'Only transfers (TRSF) have a destination account: leave it '
+          'empty for $type.',
+          row: row.row,
+          table: table,
+          column: TransactionFields.idBankAccountTransfer,
+        );
+      }
+    }
+
+    for (final row
+        in data[recurringTransactionTable] ?? const <CsvImportRow>[]) {
+      const table = recurringTransactionTable;
+      notNegative(row, table, RecurringTransactionFields.amount);
+      reference(
+        row,
+        table,
+        RecurringTransactionFields.idBankAccount,
+        bankAccountTable,
+      );
+      reference(
+        row,
+        table,
+        RecurringTransactionFields.idCategory,
+        categoryTransactionTable,
+      );
+    }
+
+    for (final row in data[budgetTable] ?? const <CsvImportRow>[]) {
+      reference(
+        row,
+        budgetTable,
+        BudgetFields.idCategory,
+        categoryTransactionTable,
+      );
+    }
+
+    final categoryRows = data[categoryTransactionTable];
+    if (categoryRows != null) {
+      final parents = <Object, Object?>{
+        for (final row in categoryRows)
+          if (row.values[BaseEntityFields.id] case final Object id)
+            id: row.values[CategoryTransactionFields.parent],
+      };
+      for (final row in categoryRows) {
+        const table = categoryTransactionTable;
+        reference(
+          row,
+          table,
+          CategoryTransactionFields.parent,
+          categoryTransactionTable,
+        );
+        final id = row.values[BaseEntityFields.id];
+        if (id != null && _inParentLoop(id, parents)) {
+          _add(
+            CsvImportError.categoryParentLoop,
+            'The category is its own parent, directly or through other '
+            'categories.',
+            row: row.row,
+            table: table,
+            column: CategoryTransactionFields.parent,
+          );
+        }
+      }
+    }
+
+    _checkSingleMain(
+      data[bankAccountTable],
+      bankAccountTable,
+      BankAccountFields.mainAccount,
+      CsvImportError.mainAccountMultiple,
+    );
+    _checkSingleMain(
+      data[currencyTable],
+      currencyTable,
+      CurrencyFields.mainCurrency,
+      CsvImportError.mainCurrencyMultiple,
+    );
+  }
+
+  static bool _inParentLoop(Object id, Map<Object, Object?> parents) {
+    final visited = <Object>{};
+    Object? current = parents[id];
+    while (current != null && visited.add(current)) {
+      if (current == id) return true;
+      current = parents[current];
+    }
+    return false;
+  }
+
+  void _checkSingleMain(
+    List<CsvImportRow>? rows,
+    String table,
+    String column,
+    CsvImportError error,
+  ) {
+    final main = [
+      for (final row in rows ?? const <CsvImportRow>[])
+        if (row.values[column] == 1) row.row,
+    ];
+    if (main.length > 1) {
+      _add(
+        error,
+        'Only one row can have "$column" = 1, found on rows '
+        '${main.join(', ')}.',
+        table: table,
+        column: column,
+      );
+    }
+  }
+
+  static Set<Object> _ids(List<CsvImportRow>? rows) => {
+    for (final row in rows ?? const <CsvImportRow>[])
+      if (row.values[BaseEntityFields.id] case final Object id) id,
+  };
 
   static String _delimiter(String content) {
     final end = content.indexOf('\n');

@@ -143,32 +143,36 @@ class SossoldiDatabase {
       if (!await file.exists()) {
         throw Exception('CSV file not found');
       }
-
       final content = SossoldiCsvReader.decode(await file.readAsBytes());
 
-      // Import each table's data
       await db.transaction((txn) async {
         final data = await SossoldiCsvReader.read(content, txn);
         for (final table in await SossoldiCsvReader.tableNames(txn)) {
           if (table == currencyTable && !data.containsKey(table)) continue;
           await txn.delete(table);
         }
-        for (final MapEntry(key: tableName, value: rows) in data.entries) {
-          try {
-            // Insert new data
-            for (final row in rows) {
+        final rejected = <CsvImportIssue>[];
+        for (final MapEntry(key: table, value: rows) in data.entries) {
+          for (final row in rows) {
+            try {
               await txn.insert(
-                tableName,
-                BankingBackupPolicy.sanitizeForRestore(tableName, row.values),
+                table,
+                BankingBackupPolicy.sanitizeForRestore(table, row.values),
+              );
+            } on DatabaseException catch (e) {
+              rejected.add(
+                CsvImportIssue(
+                  CsvImportError.databaseRejected,
+                  'The database refused the row: $e',
+                  row: row.row,
+                  table: table,
+                ),
               );
             }
-            results[tableName] = true;
-          } catch (e) {
-            dev.log('Error importing table $tableName: $e');
-            // Abort the whole transaction so no table is left emptied
-            throw Exception('Failed to import table $tableName: $e');
           }
+          results[table] = true;
         }
+        if (rejected.isNotEmpty) throw CsvImportException(rejected);
       });
     } catch (e) {
       dev.log('Error during import: $e');
