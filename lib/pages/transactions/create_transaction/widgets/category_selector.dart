@@ -20,9 +20,17 @@ class CategorySelector extends ConsumerStatefulWidget {
 }
 
 class _CategorySelectorState extends ConsumerState<CategorySelector> {
-  void _selectCategory(BuildContext context, CategoryTransaction category) {
+  void _selectCategory(
+    BuildContext context,
+    CategoryTransaction category, {
+    bool hasSubcategories = false,
+  }) {
+    final alreadySelected =
+        ref.read(selectedCategoryProvider)?.id == category.id;
     ref.read(selectedCategoryProvider.notifier).setCategory(category);
-    // Navigator.pop(context);
+    if (!hasSubcategories || alreadySelected) {
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -128,7 +136,12 @@ class _CategorySelectorState extends ConsumerState<CategorySelector> {
                           return Column(
                             children: [
                               ListTile(
-                                onTap: () => _selectCategory(context, category),
+                                onTap: () => _selectCategory(
+                                  context,
+                                  category,
+                                  hasSubcategories:
+                                      subcategories.value?.isNotEmpty ?? false,
+                                ),
                                 leading: RoundedIcon(
                                   icon: iconList[category.symbol],
                                   backgroundColor:

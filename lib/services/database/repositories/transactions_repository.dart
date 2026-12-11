@@ -230,6 +230,13 @@ class TransactionsRepository {
     );
   }
 
+  Future<List> dailyTotalsFrom(DateTime start) async {
+    return _transactionByFrequencyAndPeriod(
+      recurrence: Recurrence.daily,
+      dateRangeStart: start,
+    );
+  }
+
   Future<List> _transactionByFrequencyAndPeriod({
     int? accountId,
     Recurrence recurrence = Recurrence.daily,

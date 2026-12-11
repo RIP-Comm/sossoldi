@@ -32,6 +32,26 @@ class VisibilityAmount extends _$VisibilityAmount {
   }
 }
 
+enum LiquidityChartStyle { interpolated, dayByDay }
+
+@Riverpod(keepAlive: true)
+class LiquidityChartStyleSetting extends _$LiquidityChartStyleSetting {
+  static const _key = 'liquidity_chart_style';
+
+  @override
+  LiquidityChartStyle build() {
+    final SharedPreferences prefs = ref.watch(sharedPrefProvider);
+    return LiquidityChartStyle.values.asNameMap()[prefs.getString(_key)] ??
+        LiquidityChartStyle.interpolated;
+  }
+
+  Future<void> setStyle(LiquidityChartStyle style) async {
+    final SharedPreferences prefs = ref.read(sharedPrefProvider);
+    await prefs.setString(_key, style.name);
+    state = style;
+  }
+}
+
 enum NotificationReminderType { none, daily, weekly, monthly }
 
 @Riverpod(keepAlive: true)
