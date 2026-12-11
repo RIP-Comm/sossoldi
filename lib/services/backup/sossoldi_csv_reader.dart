@@ -52,6 +52,9 @@ enum CsvImportError {
   /// Due righe della stessa tabella con lo stesso id.
   idDuplicate('CSV-ID-DUPLICATE'),
 
+  /// Id zero o negativo.
+  idInvalid('CSV-ID-INVALID'),
+
   /// Importo negativo.
   amountNegative('CSV-AMOUNT-NEGATIVE'),
 
@@ -385,6 +388,15 @@ class SossoldiCsvReader {
     switch (column.affinity) {
       case _Affinity.integer:
         final number = int.tryParse(text);
+        if (number != null &&
+            column.name == BaseEntityFields.id &&
+            number < 1) {
+          issue(
+            CsvImportError.idInvalid,
+            '"$text" is not a valid id: use a whole number greater than 0.',
+          );
+          return null;
+        }
         if (number != null) return number;
         issue(CsvImportError.integerInvalid, '"$text" is not a whole number.');
         return null;
