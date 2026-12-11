@@ -16,6 +16,7 @@ import '../../model/category_transaction.dart';
 import '../../model/currency.dart';
 import '../../model/recurring_transaction.dart';
 import '../../model/transaction.dart';
+import '../backup/sossoldi_csv_reader.dart';
 import '../banking/lifecycle/banking_backup_policy.dart';
 import 'migration_manager.dart';
 
@@ -143,59 +144,20 @@ class SossoldiDatabase {
         throw Exception('CSV file not found');
       }
 
-      final String csvData = await file.readAsString();
-      final List<List<dynamic>> rows = const CsvToListConverter().convert(
-        csvData,
-      );
-
-      if (rows.isEmpty) {
-        throw Exception('CSV file is empty');
-      }
-
-      // First row contains headers
-      final List<String> headers = rows.first.map((e) => e.toString()).toList();
-      final int tableNameIndex = headers.indexOf('table_name');
-
-      if (tableNameIndex == -1) {
-        throw Exception('CSV file missing table_name column');
-      }
-
-      // Group rows by table
-      Map<String, List<List<dynamic>>> tableData = {};
-      for (int i = 1; i < rows.length; i++) {
-        final String tableName = rows[i][tableNameIndex].toString();
-        tableData.putIfAbsent(tableName, () => [headers]);
-        tableData[tableName]!.add(rows[i]);
-      }
+      final data = SossoldiCsvReader.read(await file.readAsString());
 
       // Import each table's data
       await db.transaction((txn) async {
-        for (var entry in tableData.entries) {
-          final String tableName = entry.key;
-          final List<List<dynamic>> tableRows = entry.value;
-
+        for (final MapEntry(key: tableName, value: rows) in data.entries) {
           try {
             // Clear existing data
             await txn.delete(tableName);
 
             // Insert new data
-            for (int i = 1; i < tableRows.length; i++) {
-              final Map<String, dynamic> row = {};
-              for (int j = 0; j < headers.length; j++) {
-                if (j != tableNameIndex) {
-                  // Skip the table_name column
-                  final String header = headers[j];
-                  final dynamic value = tableRows[i][j];
-
-                  // Convert empty strings to null
-                  if (value != '') {
-                    row[header] = value;
-                  }
-                }
-              }
+            for (final row in rows) {
               await txn.insert(
                 tableName,
-                BankingBackupPolicy.sanitizeForRestore(tableName, row),
+                BankingBackupPolicy.sanitizeForRestore(tableName, row.values),
               );
             }
             results[tableName] = true;
