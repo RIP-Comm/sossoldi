@@ -16,6 +16,7 @@ import '../../model/category_transaction.dart';
 import '../../model/currency.dart';
 import '../../model/recurring_transaction.dart';
 import '../../model/transaction.dart';
+import '../backup/sossoldi_csv_reader.dart';
 import '../banking/lifecycle/banking_backup_policy.dart';
 import 'migration_manager.dart';
 
@@ -142,69 +143,36 @@ class SossoldiDatabase {
       if (!await file.exists()) {
         throw Exception('CSV file not found');
       }
+      final content = SossoldiCsvReader.decode(await file.readAsBytes());
 
-      final String csvData = await file.readAsString();
-      final List<List<dynamic>> rows = const CsvToListConverter().convert(
-        csvData,
-      );
-
-      if (rows.isEmpty) {
-        throw Exception('CSV file is empty');
-      }
-
-      // First row contains headers
-      final List<String> headers = rows.first.map((e) => e.toString()).toList();
-      final int tableNameIndex = headers.indexOf('table_name');
-
-      if (tableNameIndex == -1) {
-        throw Exception('CSV file missing table_name column');
-      }
-
-      // Group rows by table
-      Map<String, List<List<dynamic>>> tableData = {};
-      for (int i = 1; i < rows.length; i++) {
-        final String tableName = rows[i][tableNameIndex].toString();
-        tableData.putIfAbsent(tableName, () => [headers]);
-        tableData[tableName]!.add(rows[i]);
-      }
-
-      // Import each table's data
       await db.transaction((txn) async {
-        for (var entry in tableData.entries) {
-          final String tableName = entry.key;
-          final List<List<dynamic>> tableRows = entry.value;
-
-          try {
-            // Clear existing data
-            await txn.delete(tableName);
-
-            // Insert new data
-            for (int i = 1; i < tableRows.length; i++) {
-              final Map<String, dynamic> row = {};
-              for (int j = 0; j < headers.length; j++) {
-                if (j != tableNameIndex) {
-                  // Skip the table_name column
-                  final String header = headers[j];
-                  final dynamic value = tableRows[i][j];
-
-                  // Convert empty strings to null
-                  if (value != '') {
-                    row[header] = value;
-                  }
-                }
-              }
+        final data = await SossoldiCsvReader.read(content, txn);
+        for (final table in await SossoldiCsvReader.tableNames(txn)) {
+          if (table == currencyTable && !data.containsKey(table)) continue;
+          await txn.delete(table);
+        }
+        final rejected = <CsvImportIssue>[];
+        for (final MapEntry(key: table, value: rows) in data.entries) {
+          for (final row in rows) {
+            try {
               await txn.insert(
-                tableName,
-                BankingBackupPolicy.sanitizeForRestore(tableName, row),
+                table,
+                BankingBackupPolicy.sanitizeForRestore(table, row.values),
+              );
+            } on DatabaseException catch (e) {
+              rejected.add(
+                CsvImportIssue(
+                  CsvImportError.databaseRejected,
+                  'The database refused the row: $e',
+                  row: row.row,
+                  table: table,
+                ),
               );
             }
-            results[tableName] = true;
-          } catch (e) {
-            dev.log('Error importing table $tableName: $e');
-            // Abort the whole transaction so no table is left emptied
-            throw Exception('Failed to import table $tableName: $e');
           }
+          results[table] = true;
         }
+        if (rejected.isNotEmpty) throw CsvImportException(rejected);
       });
     } catch (e) {
       dev.log('Error during import: $e');
