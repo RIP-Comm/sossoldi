@@ -94,6 +94,7 @@ class CsvImportIssue {
     this.row,
     this.table,
     this.column,
+    this.otherRows = const [],
   });
 
   final CsvImportError error;
@@ -101,11 +102,21 @@ class CsvImportIssue {
   final int? row;
   final String? table;
   final String? column;
+  final List<int> otherRows;
 
   String get code => error.code;
 
+  String get _rows {
+    if (otherRows.isEmpty) return 'Row $row';
+    final all = [row!, ...otherRows];
+    final shown = all.take(3).join(', ');
+    return all.length > 3
+        ? 'Rows $shown and ${all.length - 3} more'
+        : 'Rows $shown';
+  }
+
   String get location => [
-    if (row != null) 'Row $row${table != null ? ' ($table)' : ''}',
+    if (row != null) '$_rows${table != null ? ' ($table)' : ''}',
     if (row == null && table != null) 'Table "$table"',
     if (column != null) 'column "$column"',
   ].join(', ');
@@ -116,9 +127,32 @@ class CsvImportIssue {
 }
 
 class CsvImportException implements Exception {
-  const CsvImportException(this.issues);
+  CsvImportException(Iterable<CsvImportIssue> issues) : issues = _group(issues);
 
   final List<CsvImportIssue> issues;
+
+  static List<CsvImportIssue> _group(Iterable<CsvImportIssue> issues) {
+    final groups = <Object, List<CsvImportIssue>>{};
+    for (final issue in issues) {
+      final key = issue.row == null
+          ? Object()
+          : (issue.error, issue.table, issue.column);
+      groups.putIfAbsent(key, () => []).add(issue);
+    }
+    return List.unmodifiable([
+      for (final [first, ...others] in groups.values)
+        others.isEmpty
+            ? first
+            : CsvImportIssue(
+                first.error,
+                first.message,
+                row: first.row,
+                table: first.table,
+                column: first.column,
+                otherRows: [for (final issue in others) issue.row!],
+              ),
+    ]);
+  }
 
   @override
   String toString() =>
@@ -192,7 +226,6 @@ class SossoldiCsvReader {
 
     final tables = await tableNames(_db);
     final data = <String, List<CsvImportRow>>{};
-    final reportedColumns = <String>{};
     for (var i = 1; i < rows.length; i++) {
       final rowNumber = i + 1;
       final cells = rows[i];
@@ -230,7 +263,7 @@ class SossoldiCsvReader {
         if (value.trim().isEmpty) continue;
         if (schema.containsKey(header[j])) {
           raw[header[j]] = value;
-        } else if (reportedColumns.add('$table.${header[j]}')) {
+        } else {
           _add(
             CsvImportError.columnUnknown,
             'Table "$table" has no column "${header[j]}": leave it empty '
