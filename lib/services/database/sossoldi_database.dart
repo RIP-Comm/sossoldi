@@ -149,11 +149,12 @@ class SossoldiDatabase {
       // Import each table's data
       await db.transaction((txn) async {
         final data = await SossoldiCsvReader.read(content, txn);
+        for (final table in await SossoldiCsvReader.tableNames(txn)) {
+          if (table == currencyTable && !data.containsKey(table)) continue;
+          await txn.delete(table);
+        }
         for (final MapEntry(key: tableName, value: rows) in data.entries) {
           try {
-            // Clear existing data
-            await txn.delete(tableName);
-
             // Insert new data
             for (final row in rows) {
               await txn.insert(
