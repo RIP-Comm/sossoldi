@@ -1,10 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../services/backup/backup_file_picker.dart';
 import '../../../services/backup/backup_service.dart';
+import '../../../services/backup/sossoldi_csv_reader.dart';
 import '../../../services/database/sossoldi_database.dart';
 import '../../../ui/snack_bars/snack_bar.dart';
 import 'widgets/backup_option_card.dart';
@@ -62,11 +65,106 @@ class _ImportPageState extends State<ImportPage> {
       BackupFilePicker.hideLoading(context);
       await BackupFilePicker.showSuccess(context, message);
       if (mounted) Phoenix.rebirth(context);
+    } on CsvImportException catch (e) {
+      if (!mounted) return;
+      BackupFilePicker.hideLoading(context);
+      await _showCsvErrors(e.issues);
     } catch (e) {
       if (!mounted) return;
       BackupFilePicker.hideLoading(context);
       showSnackBar(context, message: 'Import failed: $e');
     }
+  }
+
+  static const _maxShownErrors = 50;
+
+  // TODO: prima va creata sul sito la pagina con l'elenco dei codici di
+  // errore dell'import CSV; poi questo link deve puntare a quella pagina.
+  static const _errorCodesUrl = 'https://rip-comm.github.io/sossoldi/';
+
+  Future<void> _showCsvErrors(List<CsvImportIssue> issues) {
+    final shown = issues.take(_maxShownErrors).toList();
+    return showDialog<void>(
+      context: context,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return AlertDialog(
+          title: const Text('File not imported'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Nothing was changed. Fix ${issues.length == 1 ? 'this error' : 'these ${issues.length} errors'} '
+                  'in the file and import it again.',
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: () => launchUrl(
+                    Uri.parse(_errorCodesUrl),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  child: const Text('What do the error codes mean?'),
+                ),
+                const SizedBox(height: 4),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: shown.length,
+                    separatorBuilder: (_, _) => const Divider(height: 16),
+                    itemBuilder: (context, i) => SelectableText.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${shown[i].code}\n',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          if (shown[i].location.isNotEmpty)
+                            TextSpan(
+                              text: '${shown[i].location}\n',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          TextSpan(text: shown[i].message),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (issues.length > shown.length) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    '...and ${issues.length - shown.length} more. '
+                    'Copy the errors to see them all.',
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(
+                  ClipboardData(
+                    text:
+                        '${issues.join('\n')}\n\nError codes: $_errorCodesUrl',
+                  ),
+                );
+                if (context.mounted) {
+                  showSnackBar(context, message: 'Errors copied');
+                }
+              },
+              child: const Text('Copy errors'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<String> _importMoneyManager(File file) async {
