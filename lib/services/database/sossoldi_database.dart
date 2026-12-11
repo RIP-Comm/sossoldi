@@ -144,10 +144,11 @@ class SossoldiDatabase {
         throw Exception('CSV file not found');
       }
 
-      final data = SossoldiCsvReader.read(await file.readAsString());
+      final content = SossoldiCsvReader.decode(await file.readAsBytes());
 
       // Import each table's data
       await db.transaction((txn) async {
+        final data = await SossoldiCsvReader.read(content, txn);
         for (final MapEntry(key: tableName, value: rows) in data.entries) {
           try {
             // Clear existing data
