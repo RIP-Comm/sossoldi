@@ -76,7 +76,7 @@ class _ImportPageState extends State<ImportPage> {
     }
   }
 
-  static const _maxShownErrors = 50;
+  static const _maxShownErrors = 5;
 
   // TODO: prima va creata sul sito la pagina con l'elenco dei codici di
   // errore dell'import CSV; poi questo link deve puntare a quella pagina.
@@ -135,8 +135,8 @@ class _ImportPageState extends State<ImportPage> {
                 if (issues.length > shown.length) ...[
                   const SizedBox(height: 12),
                   Text(
-                    '...and ${issues.length - shown.length} more. '
-                    'Copy the errors to see them all.',
+                    '...and ${issues.length - shown.length} more, shown '
+                    'after you fix these and import again.',
                   ),
                 ],
               ],
@@ -147,8 +147,7 @@ class _ImportPageState extends State<ImportPage> {
               onPressed: () async {
                 await Clipboard.setData(
                   ClipboardData(
-                    text:
-                        '${issues.join('\n')}\n\nError codes: $_errorCodesUrl',
+                    text: '${shown.join('\n')}\n\nError codes: $_errorCodesUrl',
                   ),
                 );
                 if (context.mounted) {
