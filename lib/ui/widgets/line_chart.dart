@@ -33,6 +33,12 @@ class LineChartWidget extends ConsumerStatefulWidget {
   final Color? colorBackground;
   final bool ignoreBlur;
 
+  final String Function(int x)? bottomLabel;
+  final String Function(int x)? tooltipLabel;
+  final double? maxX;
+  final double labelInterval;
+  final bool stepLine;
+
   LineChartWidget({
     super.key,
     required List<FlSpot> lineData,
@@ -43,6 +49,11 @@ class LineChartWidget extends ConsumerStatefulWidget {
     this.enableGapFilling = true,
     this.ignoreBlur = true,
     this.period = Period.month,
+    this.bottomLabel,
+    this.tooltipLabel,
+    this.maxX,
+    this.labelInterval = 1,
+    this.stepLine = false,
     double? minY,
   }) : lineData = enableGapFilling ? fillGaps(lineData) : lineData,
        line2Data = enableGapFilling ? fillGaps(line2Data) : line2Data,
@@ -128,6 +139,16 @@ class _LineChartSample2State extends ConsumerState<LineChartWidget> {
     );
     final int index = value.toInt();
     String label = '';
+    if (widget.bottomLabel != null) {
+      return SideTitleWidget(
+        meta: meta,
+        fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
+        child: Text(
+          value == index ? widget.bottomLabel!(index) : '',
+          style: style,
+        ),
+      );
+    }
     switch (widget.period) {
       case Period.year:
         label = DateFormat.MMM().format(DateTime(2000, index + 1));
@@ -162,7 +183,7 @@ class _LineChartSample2State extends ConsumerState<LineChartWidget> {
           sideTitles: SideTitles(
             showTitles: true,
             reservedSize: 30,
-            interval: 1,
+            interval: widget.labelInterval,
             getTitlesWidget: bottomTitleWidgets,
           ),
         ),
@@ -216,7 +237,9 @@ class _LineChartSample2State extends ConsumerState<LineChartWidget> {
                     (x + 1).toInt(),
                   )
                 : DateTime(DateTime.now().year, (x + 1).toInt(), 1);
-            String dateFormat = widget.period == Period.month
+            String dateFormat = widget.tooltipLabel != null
+                ? widget.tooltipLabel!(x.toInt())
+                : widget.period == Period.month
                 ? DateFormat(DateFormat.ABBR_MONTH_DAY).format(date)
                 : DateFormat(DateFormat.ABBR_MONTH).format(date);
 
@@ -258,12 +281,18 @@ class _LineChartSample2State extends ConsumerState<LineChartWidget> {
       ),
       minX: 0,
       // if year display 12 month, if month display the number of days in it
-      maxX: widget.period == Period.year ? 11 : widget.currentMonthDays - 1,
+      maxX:
+          widget.maxX ??
+          (widget.period == Period.year ? 11 : widget.currentMonthDays - 1),
       minY: widget.minY,
       lineBarsData: [
         LineChartBarData(
           spots: widget.lineData,
-          isCurved: true,
+          isCurved: !widget.stepLine,
+          isStepLineChart: widget.stepLine,
+          lineChartStepData: const LineChartStepData(
+            stepDirection: LineChartStepData.stepDirectionForward,
+          ),
           curveSmoothness: 0.15,
           barWidth: 1.5,
           isStrokeCapRound: true,

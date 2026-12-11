@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart';
 import '../../services/database/repositories/transactions_repository.dart';
 import '../../ui/extensions.dart';
+import '../../ui/widgets/date_range_chips.dart';
 import '../../ui/widgets/transactions_list.dart';
 import '../../model/transaction.dart';
 import '../../ui/device.dart';
@@ -27,63 +27,6 @@ class _SearchPage extends ConsumerState<SearchPage> {
         .read(transactionsRepositoryProvider)
         .getAllLabels()
         .then((List<String> value) => suggetions.addAll(value));
-  }
-
-  Future<void> _pickDate({required bool isFrom}) async {
-    final dateFrom = ref.read(searchDateFromProvider);
-    final dateTo = ref.read(searchDateToProvider);
-    final firstDate = isFrom ? DateTime(1970) : dateFrom ?? DateTime(1970);
-    final lastDate = isFrom ? dateTo ?? DateTime(2100) : DateTime(2100);
-    var initialDate = (isFrom ? dateFrom : dateTo) ?? DateTime.now();
-    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
-    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
-
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: firstDate,
-      lastDate: lastDate,
-    );
-    if (picked == null) return;
-    if (isFrom) {
-      ref.read(searchDateFromProvider.notifier).setDate(picked);
-    } else {
-      ref.read(searchDateToProvider.notifier).setDate(picked);
-    }
-  }
-
-  Widget _dateChip({
-    required String label,
-    required DateTime? date,
-    required bool isFrom,
-  }) {
-    final selected = date != null;
-    final color = selected
-        ? Colors.white
-        : Theme.of(context).colorScheme.secondary;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Sizes.sm),
-      child: InputChip(
-        showCheckmark: false,
-        selected: selected,
-        label: Text(
-          selected ? '$label ${DateFormat('d MMM y').format(date)}' : label,
-          style: TextStyle(color: color),
-        ),
-        onSelected: (_) => _pickDate(isFrom: isFrom),
-        deleteIconColor: color,
-        onDeleted: selected
-            ? () {
-                if (isFrom) {
-                  ref.read(searchDateFromProvider.notifier).setDate(null);
-                } else {
-                  ref.read(searchDateToProvider.notifier).setDate(null);
-                }
-              }
-            : null,
-      ),
-    );
   }
 
   @override
@@ -226,11 +169,13 @@ class _SearchPage extends ConsumerState<SearchPage> {
             Text("DATE", style: Theme.of(context).textTheme.bodySmall),
             SizedBox(
               height: 60,
-              child: Row(
-                children: [
-                  _dateChip(label: "From", date: dateFrom, isFrom: true),
-                  _dateChip(label: "To", date: dateTo, isFrom: false),
-                ],
+              child: DateRangeChips(
+                from: dateFrom,
+                to: dateTo,
+                onFromChanged: (date) =>
+                    ref.read(searchDateFromProvider.notifier).setDate(date),
+                onToChanged: (date) =>
+                    ref.read(searchDateToProvider.notifier).setDate(date),
               ),
             ),
             Expanded(

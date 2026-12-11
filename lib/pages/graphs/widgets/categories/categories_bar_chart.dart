@@ -185,6 +185,8 @@ class CategoriesBarChart extends ConsumerWidget {
     );
   }
 
+  // TODO: cambiando mese dal grafico a barre la pagina si sposta; mantenere
+  // la posizione di scorrimento mentre i dati si ricaricano.
   void _updateSelectedMonth(WidgetRef ref, int year, int monthIndex) {
     final selectedMonth = DateTime(year, monthIndex + 1, 1);
     ref
