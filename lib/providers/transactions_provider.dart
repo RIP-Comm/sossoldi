@@ -103,6 +103,22 @@ class FilterLabel extends _$FilterLabel {
   void setLabel(String value) => state = value;
 }
 
+@riverpod
+class SearchDateFrom extends _$SearchDateFrom {
+  @override
+  DateTime? build() => null;
+
+  void setDate(DateTime? date) => state = date;
+}
+
+@riverpod
+class SearchDateTo extends _$SearchDateTo {
+  @override
+  DateTime? build() => null;
+
+  void setDate(DateTime? date) => state = date;
+}
+
 @Riverpod(keepAlive: true)
 class FilterDateStart extends _$FilterDateStart {
   @override
@@ -355,6 +371,9 @@ Future<List<Transaction>> searchTransactions(Ref ref) async {
     for (var element in filteredAccounts.entries) element.key: element.value,
   };
   String? label = ref.watch(filterLabelProvider);
+  final dateFrom = ref.watch(searchDateFromProvider);
+  final dateTo = ref.watch(searchDateToProvider);
+  final hasDateFilter = dateFrom != null || dateTo != null;
 
   final transactions = await ref
       .read(transactionsRepositoryProvider)
@@ -363,6 +382,8 @@ Future<List<Transaction>> searchTransactions(Ref ref) async {
         label: label,
         transactionType: transactionType,
         bankAccounts: filterAccountList,
+        dateRangeStart: hasDateFilter ? dateFrom ?? DateTime(1900) : null,
+        dateRangeEnd: hasDateFilter ? dateTo ?? DateTime(2100) : null,
       );
 
   return transactions;
