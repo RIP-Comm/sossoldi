@@ -31,6 +31,9 @@ enum CsvImportError {
   /// Valore in una colonna che la tabella non ha.
   columnUnknown('CSV-COLUMN-UNKNOWN'),
 
+  /// Manca dall'intestazione una colonna obbligatoria.
+  columnMissing('CSV-COLUMN-MISSING'),
+
   /// Manca un valore obbligatorio.
   valueMissing('CSV-VALUE-MISSING'),
 
@@ -226,6 +229,7 @@ class SossoldiCsvReader {
 
     final tables = await tableNames(_db);
     final data = <String, List<CsvImportRow>>{};
+    final missingColumns = <String>{};
     for (var i = 1; i < rows.length; i++) {
       final rowNumber = i + 1;
       final cells = rows[i];
@@ -279,7 +283,17 @@ class SossoldiCsvReader {
       for (final column in schema.values) {
         final value = raw[column.name];
         if (value == null) {
-          if (column.required) {
+          if (column.required && !header.contains(column.name)) {
+            if (missingColumns.add('$table.${column.name}')) {
+              _add(
+                CsvImportError.columnMissing,
+                'The column is missing from the first row and is required '
+                'for the $table rows.',
+                table: table,
+                column: column.name,
+              );
+            }
+          } else if (column.required) {
             _add(
               CsvImportError.valueMissing,
               'A value is required.',
