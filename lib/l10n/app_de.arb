@@ -94,7 +94,7 @@
   "startReconciliation": "Abgleich starten",
   "newBalance": "Neuer Kontostand",
   "balanceDiscrepancy": "Saldo-Diskrepanz?",
-  "balanceAdjustmentHint": "Ihr erfasster Saldo kann von Ihrem Bankbeleg abweichen. Tippen Sie unten, um Ihren Saldo manuell anzupassen.",
+  "balanceAdjustmentHint": "Ihr erfasster Saldo kann von Ihrem Bankbeleg abweichen. Tippen Sie unten, um Ihren Saldo manuell anzupassen und Ihre Aufzeichnungen korrekt zu halten.",
   "newAccount": "Neues Konto",
   "editAccount": "Konto bearbeiten",
   "createAccount": "Konto erstellen",
