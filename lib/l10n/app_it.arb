@@ -41,7 +41,7 @@
   "onADate": "In data",
   "switchDisabled": "Gesto disabilitato",
   "recurringTransactionWarning": "Questa è una transazione generata da una ricorrente: qualsiasi modifica influenzerà questa transazione unica.\nPer modificare tutte le transazioni future, o le opzioni di ricorrenza, TAP QUI.",
-  "saveCsvFileFailed": "Non puoi salvare i file qui, crea o seleziona una cartella in Downloads o Documenti. Errore: ${e}",
+  "saveCsvFileFailed": "Non puoi salvare i file qui, crea o seleziona una cartella in Downloads o Documenti. Errore: {e}",
   "errorPickingFile": "Errore durante la selezione del file. Assicurati di avere i permessi necessari. Errore: {error}",
   "storagePermissionRequired": "È richiesto il permesso di archiviazione per accedere ai file.",
   "importingData": "Importazione dati in corso...",
