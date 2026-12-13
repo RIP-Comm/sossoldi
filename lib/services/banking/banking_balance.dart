@@ -1,6 +1,12 @@
 import 'banking_money.dart';
 
-enum BankingBalanceKind { closingBooked, interimBooked, available, other }
+enum BankingBalanceKind {
+  closingBooked,
+  interimBooked,
+  available,
+  interimAvailable,
+  other,
+}
 
 class BankingBalance {
   final String name;

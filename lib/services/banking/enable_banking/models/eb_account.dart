@@ -11,6 +11,7 @@ class EbAccount {
   final String? product;
   final String? cashAccountType;
   final String? usage;
+  final DateTime? serverTime;
   final String? identificationHash;
   final List<String> identificationHashes;
 
@@ -23,6 +24,7 @@ class EbAccount {
     this.product,
     this.cashAccountType,
     this.usage,
+    this.serverTime,
     this.identificationHash,
     this.identificationHashes = const [],
   });
@@ -36,6 +38,7 @@ class EbAccount {
     product: json['product'] as String?,
     cashAccountType: json['cash_account_type'] as String?,
     usage: json['usage'] as String?,
+    serverTime: DateTime.tryParse(json['_server_date'] as String? ?? ''),
     identificationHash: json['identification_hash'] as String?,
     identificationHashes: ((json['identification_hashes'] as List?) ?? const [])
         .map((value) => value as String)

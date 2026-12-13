@@ -14,9 +14,24 @@ class EbAmount {
 
   String get exactAmount => decimalAmount ?? amount.toString();
 
-  static EbAmount fromJson(Map<String, dynamic> json) => EbAmount(
-    amount: num.parse(json['amount'] as String),
-    currency: json['currency'] as String,
-    decimalAmount: json['amount'] as String,
-  );
+  static EbAmount fromJson(
+    Map<String, dynamic> json, {
+    bool allowNumber = false,
+  }) {
+    final raw = json['amount'];
+    final exact = switch (raw) {
+      final String decimal => decimal,
+      final num numeric
+          when allowNumber &&
+              numeric.isFinite &&
+              numeric.abs() <= 90071992547409 =>
+        numeric.toString(),
+      _ => throw const FormatException('Invalid bank amount'),
+    };
+    return EbAmount(
+      amount: num.parse(exact),
+      currency: json['currency'] as String,
+      decimalAmount: exact,
+    );
+  }
 }

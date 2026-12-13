@@ -18,7 +18,8 @@ class EnableBankingDataMapper {
     kind: switch (value.balanceType) {
       'CLBD' => BankingBalanceKind.closingBooked,
       'ITBD' => BankingBalanceKind.interimBooked,
-      'CLAV' || 'ITAV' || 'FWAV' => BankingBalanceKind.available,
+      'CLAV' => BankingBalanceKind.available,
+      'ITAV' => BankingBalanceKind.interimAvailable,
       _ => BankingBalanceKind.other,
     },
     referenceDate: value.referenceDate,
@@ -26,10 +27,19 @@ class EnableBankingDataMapper {
     lastCommittedEntryId: value.lastCommittedTransaction,
   );
 
-  BankingTransaction transaction(EbTransaction value) {
-    final amount = money(value.transactionAmount);
+  BankingTransaction transaction(
+    EbTransaction value, {
+    bool allowSignedDebit = false,
+  }) {
+    var amount = money(value.transactionAmount);
     if (amount.decimalAmount.startsWith('-')) {
-      throw const FormatException('Negative transaction magnitude');
+      if (!allowSignedDebit || value.creditDebitIndicator != 'DBIT') {
+        throw const FormatException('Negative transaction magnitude');
+      }
+      amount = BankingMoney(
+        decimalAmount: amount.decimalAmount.substring(1),
+        currency: amount.currency,
+      );
     }
     return BankingTransaction(
       entryId: value.entryReference,
@@ -37,6 +47,11 @@ class EnableBankingDataMapper {
       status: switch (value.status) {
         'BOOK' => BankingTransactionStatus.booked,
         'PDNG' => BankingTransactionStatus.pending,
+        'CNCL' => BankingTransactionStatus.cancelled,
+        'RJCT' => BankingTransactionStatus.rejected,
+        'HOLD' => BankingTransactionStatus.held,
+        'SCHD' => BankingTransactionStatus.scheduled,
+        'OTHR' => BankingTransactionStatus.other,
         _ => BankingTransactionStatus.unknown,
       },
       direction: switch (value.creditDebitIndicator) {
@@ -55,11 +70,30 @@ class EnableBankingDataMapper {
     );
   }
 
-  BankingTransactionsPage transactions(EbTransactionsPage value) =>
-      BankingTransactionsPage(
-        transactions: value.transactions.map(transaction).toList(),
-        nextCursor: value.continuationKey?.trim().isEmpty == true
-            ? null
-            : value.continuationKey,
-      );
+  BankingTransactionsPage transactions(
+    EbTransactionsPage value, {
+    bool collectRejectedRecords = false,
+    bool forLedger = false,
+  }) {
+    final items = <BankingTransaction>[];
+    var rejected = value.rejectedRecords;
+    for (final item in value.transactions) {
+      try {
+        items.add(transaction(item, allowSignedDebit: forLedger));
+      } on FormatException {
+        if (forLedger && item.status == 'PDNG') continue;
+        if (!collectRejectedRecords) rethrow;
+        rejected++;
+      }
+    }
+    return BankingTransactionsPage(
+      transactions: items,
+      nextCursor: value.continuationKey?.trim().isEmpty == true
+          ? null
+          : value.continuationKey,
+      serverTime: value.serverTime,
+      rejectedRecords: rejected,
+      rawRecords: value.rawRecords,
+    );
+  }
 }

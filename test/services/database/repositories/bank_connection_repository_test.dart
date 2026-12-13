@@ -223,6 +223,62 @@ void main() {
   });
 
   test(
+    'a second consent cannot create another local copy of a linked account',
+    () async {
+      final first = await _stage(repository, authorizationId: 'original-auth');
+      await repository.activateStagedConnection(first.id!, [
+        BankAccountLink(
+          uid: 'original-uid',
+          identificationHashes: const {'primary', 'secondary'},
+          newAccount: _draft('Original'),
+        ),
+      ]);
+      final before = await db.query(bankAccountTable);
+      final second = await repository.stageConnection(
+        providerId: first.providerId,
+        authorizationId: 'second-auth',
+        applicationId: first.applicationId,
+        institutionName: first.institutionName,
+        institutionCountry: first.institutionCountry,
+        remoteConnectionId: 'different-session',
+        validUntil: now.add(const Duration(days: 30)),
+        psuType: 'personal',
+      );
+      expect(second.id, isNot(first.id));
+      await expectLater(
+        repository.activateStagedConnection(second.id!, [
+          BankAccountLink(
+            uid: 'independent-uid',
+            identificationHashes: const {'independent'},
+            newAccount: _draft('Independent'),
+          ),
+          BankAccountLink(
+            uid: 'different-uid',
+            identificationHashes: const {'secondary'},
+            newAccount: _draft('Duplicate'),
+          ),
+        ]),
+        throwsA(
+          isA<BankReconciliationException>().having(
+            (error) => error.failure,
+            'failure',
+            BankReconciliationFailure.alreadyLinked,
+          ),
+        ),
+      );
+      expect(await db.query(bankAccountTable), before);
+      expect(
+        (await repository.selectById(first.id!)).status,
+        BankConnectionStatus.active,
+      );
+      expect(
+        (await repository.selectById(second.id!)).status,
+        BankConnectionStatus.awaitingImport,
+      );
+    },
+  );
+
+  test(
     'missing stable identity does not partially insert an account',
     () async {
       final staged = await _stage(repository, authorizationId: 'auth-1');

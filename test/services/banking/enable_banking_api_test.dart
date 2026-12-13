@@ -45,6 +45,32 @@ http.Response _json(Object body, {int statusCode = 200}) => http.Response(
 
 void main() {
   group('EnableBankingApi', () {
+    test(
+      'account reads reject redirects and keep PSU headers on the API host',
+      () async {
+        final api = _apiWith((request) async {
+          expect(request.followRedirects, isFalse);
+          expect(request.url.host, 'api.enablebanking.com');
+          expect(request.headers['Psu-User-Agent'], 'Synthetic app');
+          return _json({'balances': []}, statusCode: 302);
+        });
+
+        await expectLater(
+          api.getBalances(
+            'account-1',
+            psuHeaders: {'Psu-User-Agent': 'Synthetic app'},
+          ),
+          throwsA(
+            isA<EnableBankingException>().having(
+              (error) => error.kind,
+              'kind',
+              EnableBankingFailureKind.invalidResponse,
+            ),
+          ),
+        );
+      },
+    );
+
     test('getAspsps sends auth/query headers and parses the list', () async {
       late http.Request captured;
       final api = _apiWith((request) async {

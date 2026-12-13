@@ -57,8 +57,7 @@ class SossoldiDatabase {
   }
 
   static Future _createDB(Database database, int version) async {
-    // Use the migration manager to apply all migrations from version 0
-    // This will run the InitialSchema migration (version 1) first
+    // Use the migration manager to apply all migrations from version 0 This will run the InitialSchema migration (version 1) first
     await instance._migrationManager.migrate(database, 0, version);
   }
 
@@ -80,7 +79,7 @@ class SossoldiDatabase {
 
     // Get all table names
     final List<Map<String, dynamic>> tables = await db.rawQuery(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'",
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%' AND name <> 'bankSyncCooldown'",
     );
 
     List<List<dynamic>> allData = [];
@@ -164,14 +163,42 @@ class SossoldiDatabase {
       // Group rows by table
       Map<String, List<List<dynamic>>> tableData = {};
       for (int i = 1; i < rows.length; i++) {
+        if (rows[i].every((value) => value.toString().trim().isEmpty)) {
+          continue;
+        }
         final String tableName = rows[i][tableNameIndex].toString();
+        if (tableName == 'bankSyncCooldown') {
+          throw const FormatException('CSV contains transient bank sync data');
+        }
         tableData.putIfAbsent(tableName, () => [headers]);
         tableData[tableName]!.add(rows[i]);
+      }
+      if (tableData.isEmpty) {
+        throw const FormatException('CSV file contains no data rows');
       }
 
       // Import each table's data
       await db.transaction((txn) async {
-        for (var entry in tableData.entries) {
+        for (final table in [
+          'bankRemoteTransaction',
+          'bankSyncState',
+          'bankSyncAudit',
+          'bankSyncCooldown',
+        ]) {
+          await txn.delete(table);
+        }
+        final entries = tableData.entries.toList();
+        const bankRestoreOrder = {
+          'bankRemoteTransaction': 1,
+          'bankSyncState': 2,
+          'bankSyncAudit': 3,
+        };
+        entries.sort(
+          (first, second) => (bankRestoreOrder[first.key] ?? 0).compareTo(
+            bankRestoreOrder[second.key] ?? 0,
+          ),
+        );
+        for (var entry in entries) {
           final String tableName = entry.key;
           final List<List<dynamic>> tableRows = entry.value;
 
@@ -260,8 +287,7 @@ class SossoldiDatabase {
         ('2023-02-11', '2028-02-11', 1193.40, 'OUT', 'Car Loan', 'QUARTERLY', 15, 72, '${DateTime.now()}', '${DateTime.now()}');
     ''');
 
-    // Add fake transactions
-    // First initialize some config stuff
+    // Add fake transactions First initialize some config stuff
     final rnd = Random();
     var accounts = [70, 71, 72];
     var outNotes = [
@@ -374,9 +400,10 @@ class SossoldiDatabase {
   }
 
   Future resetDatabase() async {
+    final db = await database;
     // delete database
     try {
-      await _database?.transaction((txn) async {
+      await db.transaction((txn) async {
         var batch = txn.batch();
         // drop tables
         batch.execute('DROP TABLE IF EXISTS $bankAccountTable');
@@ -387,18 +414,27 @@ class SossoldiDatabase {
         batch.execute('DROP TABLE IF EXISTS $currencyTable');
         batch.execute('DROP TABLE IF EXISTS $bankAccountIdentityTable');
         batch.execute('DROP TABLE IF EXISTS $bankConnectionTable');
+        batch.execute('DROP TABLE IF EXISTS bankRemoteTransaction');
+        batch.execute('DROP TABLE IF EXISTS bankSyncState');
+        batch.execute('DROP TABLE IF EXISTS bankSyncAudit');
+        batch.execute('DROP TABLE IF EXISTS bankSyncCooldown');
         await batch.commit();
       });
     } catch (error) {
       throw Exception('DbBase.resetDatabase: $error');
     }
-    await _createDB(_database!, _migrationManager.latestVersion);
+    await _createDB(db, _migrationManager.latestVersion);
   }
 
   Future clearDatabase() async {
+    final db = await database;
     try {
-      await _database?.transaction((txn) async {
+      await db.transaction((txn) async {
         var batch = txn.batch();
+        batch.delete('bankRemoteTransaction');
+        batch.delete('bankSyncState');
+        batch.delete('bankSyncAudit');
+        batch.delete('bankSyncCooldown');
         batch.delete(bankAccountTable);
         batch.delete(transactionTable);
         batch.delete(recurringTransactionTable);

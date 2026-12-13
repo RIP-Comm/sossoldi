@@ -44,6 +44,10 @@ class BackupService {
 
   /// Tables a Money Manager import replaces (currencies are kept).
   static final List<String> _moneyManagerReplacedTables = [
+    'bankRemoteTransaction',
+    'bankSyncState',
+    'bankSyncAudit',
+    'bankSyncCooldown',
     transactionTable,
     recurringTransactionTable,
     budgetTable,
@@ -107,7 +111,9 @@ class BackupService {
         final data = <String, List<Map<String, Object?>>>{};
         await source.transaction((txn) async {
           for (final table in await _tableNames(txn)) {
-            if (tables.contains(table)) data[table] = await txn.query(table);
+            if (table != 'bankSyncCooldown' && tables.contains(table)) {
+              data[table] = await txn.query(table);
+            }
           }
         });
         await _replaceTables(
@@ -153,7 +159,9 @@ class BackupService {
       final data = <String, List<Map<String, Object?>>>{};
       try {
         for (final table in await _tableNames(backup)) {
-          if (!liveTables.contains(table)) continue;
+          if (table == 'bankSyncCooldown' || !liveTables.contains(table)) {
+            continue;
+          }
           data[table] = [
             for (final row in await backup.query(table))
               BankingBackupPolicy.sanitizeForRestore(table, row),

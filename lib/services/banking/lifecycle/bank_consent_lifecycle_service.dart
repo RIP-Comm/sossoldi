@@ -17,6 +17,7 @@ import '../banking_authorization.dart';
 import '../banking_connection.dart';
 import '../banking_exception.dart';
 import '../banking_reference.dart';
+import '../sync/bank_money.dart';
 import 'bank_authorization_callback.dart';
 import 'bank_authorization_result.dart';
 import 'banking_platform_support.dart';
@@ -135,6 +136,7 @@ class BankConsentLifecycleService {
         state: state,
         validUntil: consentValidUntil,
         redirectUri: Uri.parse(config.redirectUri),
+        transactionsExtendedHistory: false,
       ),
     );
     final authorizationUri = authorization.uri;
@@ -290,7 +292,16 @@ class BankConsentLifecycleService {
       return StagedBankConnection(connection: durable);
     }
 
-    final result = await _consent.createConnection(callback.code!);
+    final BankingConnectionResult result;
+    try {
+      result = await _consent.createConnection(callback.code!);
+    } on BankingException catch (error) {
+      if (error.failure == BankingFailure.noAccounts) {
+        final latest = await _pendingStore.read();
+        if (latest?.state == pending.state) await _pendingStore.clear();
+      }
+      rethrow;
+    }
     if (result.connection.reference.providerId != pending.providerId ||
         result.connection.institution.providerId != pending.providerId ||
         result.connection.reference.remoteId.trim().isEmpty ||
@@ -323,6 +334,9 @@ class BankConsentLifecycleService {
         phase: PendingAuthorizationPhase.connectionStaged,
       ),
     );
+    if (result.connection.accounts.isEmpty) {
+      await _rejectEmptySession(connection);
+    }
     return StagedBankConnection(
       connection: connection,
       createdConnection: result,
@@ -342,16 +356,29 @@ class BankConsentLifecycleService {
         failure: BankingFailure.rejected,
       );
     }
+    for (final selection in selections) {
+      final scale = BankMoney.scales[selection.remote.currency];
+      if (scale == null || scale > 2) {
+        throw const FormatException(
+          'Remote account currency is not supported by the current display',
+        );
+      }
+    }
     final links = selections
         .map(
           (selection) => BankAccountLink(
             uid: selection.remote.reference.remoteId,
+            primaryIdentificationHash:
+                selection.remote.reference.primaryIdentityKey,
             identificationHashes: selection.remote.reference.identityKeys
                 .map((value) => value.trim())
                 .where((value) => value.isNotEmpty)
                 .toSet(),
             iban: selection.remote.iban,
-            newAccount: selection.newAccount,
+            newAccount: selection.newAccount?.id == null
+                ? selection.newAccount?.copy(startingValue: 0)
+                : selection.newAccount,
+            currency: selection.remote.currency,
           ),
         )
         .toList(growable: false);
@@ -366,9 +393,12 @@ class BankConsentLifecycleService {
     return connection;
   }
 
-  Future<List<ResumableBankConnection>> resumeAwaitingImports() async {
+  Future<List<ResumableBankConnection>> resumeAwaitingImports({
+    int? connectionId,
+  }) async {
     final result = <ResumableBankConnection>[];
     for (final connection in await _connections.selectAwaitingImport()) {
+      if (connectionId != null && connection.id != connectionId) continue;
       final remoteConnectionId = connection.pendingRemoteConnectionId;
       if (remoteConnectionId == null) continue;
       try {
@@ -384,6 +414,7 @@ class BankConsentLifecycleService {
           await _rejectStagedConnection(connection, localStatus);
           continue;
         }
+        if (details.accounts.isEmpty) await _rejectEmptySession(connection);
         result.add(
           ResumableBankConnection(connection: connection, details: details),
         );
@@ -397,6 +428,27 @@ class BankConsentLifecycleService {
       }
     }
     return result;
+  }
+
+  Future<Never> _rejectEmptySession(BankConnection connection) async {
+    final stagedId = connection.pendingRemoteConnectionId!;
+    if (stagedId != connection.remoteConnectionId) {
+      try {
+        await _consent.revokeConnection(await _reference(connection, stagedId));
+      } on BankingException catch (error) {
+        if (!error.confirmsMissingConnection) rethrow;
+      }
+    }
+    await _connections.discardEmptySession(connection.id!, stagedId);
+    final pending = await _pendingStore.read();
+    if (pending?.stagedConnectionId == connection.id &&
+        pending?.authorizationId == connection.pendingAuthorizationId) {
+      await _pendingStore.clear();
+    }
+    throw BankingException(
+      providerId: connection.providerId,
+      failure: BankingFailure.noAccounts,
+    );
   }
 
   Future<void> _rejectStagedConnection(
@@ -449,24 +501,38 @@ class BankConsentLifecycleService {
   }
 
   Future<void> revoke(BankConnection connection) async {
-    if (connection.id == null || connection.remoteConnectionId == null) {
+    if (connection.id == null) {
+      throw const BankingException(
+        providerId: 'application',
+        failure: BankingFailure.rejected,
+      );
+    }
+    final current = await _connections.selectById(connection.id!);
+    final remoteIds = {
+      if (current.pendingRemoteConnectionId != null)
+        current.pendingRemoteConnectionId!,
+      if (current.remoteConnectionId != null) current.remoteConnectionId!,
+    };
+    if (remoteIds.isEmpty) {
       throw const BankingException(
         providerId: 'application',
         failure: BankingFailure.rejected,
       );
     }
     await _connections.markStatus(
-      connection.id!,
+      current.id!,
       BankConnectionStatus.revocationPending,
     );
-    try {
-      await _consent.revokeConnection(
-        await _reference(connection, connection.remoteConnectionId!),
-      );
-    } on BankingException catch (error) {
-      if (!error.confirmsMissingConnection) rethrow;
+    for (final remoteId in remoteIds) {
+      try {
+        await _consent.revokeConnection(await _reference(current, remoteId));
+      } on BankingException catch (error) {
+        if (!error.confirmsMissingConnection) rethrow;
+      }
     }
-    await _connections.finalizeRemoteRevocation(connection.id!);
+    await _connections.finalizeRemoteRevocation(current.id!);
+    final pending = await _pendingStore.read();
+    if (pending?.stagedConnectionId == current.id) await _pendingStore.clear();
   }
 
   Future<void> disconnectLocally(BankConnection connection) async {
