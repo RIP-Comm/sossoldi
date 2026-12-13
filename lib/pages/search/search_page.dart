@@ -4,6 +4,7 @@ import '../../../providers/accounts_provider.dart';
 import '../../../providers/transactions_provider.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/database/repositories/transactions_repository.dart';
+import '../../ui/widgets/date_range_chips.dart';
 import '../../ui/widgets/transactions_list.dart';
 import '../../model/transaction.dart';
 import '../../ui/device.dart';
@@ -34,7 +35,10 @@ class _SearchPage extends ConsumerState<SearchPage> {
     final accountList = ref.watch(accountsProvider);
     final filterAccountList = ref.watch(filterAccountProvider);
     final searchTransactions = ref.watch(searchTransactionsProvider);
+    final dateFrom = ref.watch(searchDateFromProvider);
+    final dateTo = ref.watch(searchDateToProvider);
     var l10n = AppLocalizations.of(context)!;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.search),
@@ -177,6 +181,19 @@ class _SearchPage extends ConsumerState<SearchPage> {
                 },
                 loading: () => const SizedBox(),
                 error: (err, stack) => Text(l10n.errorOccurred(err)),
+              ),
+            ),
+            const SizedBox(height: Sizes.md),
+            Text(l10n.searchDate, style: Theme.of(context).textTheme.bodySmall),
+            SizedBox(
+              height: 60,
+              child: DateRangeChips(
+                from: dateFrom,
+                to: dateTo,
+                onFromChanged: (date) =>
+                    ref.read(searchDateFromProvider.notifier).setDate(date),
+                onToChanged: (date) =>
+                    ref.read(searchDateToProvider.notifier).setDate(date),
               ),
             ),
             Expanded(

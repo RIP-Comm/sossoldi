@@ -261,5 +261,19 @@
   "systemLanguage": "Lingua del sistema",
   "reminderNotificationTitle": "Ricordati di registrare le nuove spese!",
   "reminderNotificationBody": "Sossoldi aspetta le tue ultime transazioni. Non perdere di vista i tuoi movimenti e inserisci le spese più recenti.",
-  "incomeAndExpense": "Entrata e spesa"
+  "incomeAndExpense": "Entrata e spesa",
+  "searchDate": "DATA",
+  "dateRangeFrom": "Da",
+  "dateRangeTo": "A",
+  "chartOptions": "Opzioni del grafico",
+  "chartLine": "Linea",
+  "chartLineInterpolated": "Interpolata",
+  "chartLineDayByDay": "Giorno per giorno",
+  "chartLineInterpolatedDescription": "I saldi sono uniti da una linea continua: utile per vedere l'andamento nel periodo.",
+  "chartLineDayByDayDescription": "Il saldo resta piatto finché una transazione non lo cambia: mostra il saldo reale di ogni giorno.",
+  "periodYear": "Anno",
+  "periodMonth": "Mese",
+  "periodCustom": "Personalizzato",
+  "vsStartOfPeriod": "VS inizio periodo",
+  "weekShort": "S{number}"
 }

@@ -261,5 +261,19 @@
   "systemLanguage": "Systeemtaal",
   "reminderNotificationTitle": "Vergeet je nieuwe uitgaven niet te registreren!",
   "reminderNotificationBody": "Sossoldi wacht op je laatste transacties. Houd je financiën in de gaten en voer je recente uitgaven in.",
-  "incomeAndExpense": "Inkomst en uitgave"
+  "incomeAndExpense": "Inkomst en uitgave",
+  "searchDate": "DATE",
+  "dateRangeFrom": "From",
+  "dateRangeTo": "To",
+  "chartOptions": "Chart options",
+  "chartLine": "Line",
+  "chartLineInterpolated": "Interpolated",
+  "chartLineDayByDay": "Day by day",
+  "chartLineInterpolatedDescription": "The balances are joined by a smooth line: good to see the trend over the period.",
+  "chartLineDayByDayDescription": "The balance stays flat until a transaction changes it: shows the real balance of each day.",
+  "periodYear": "Year",
+  "periodMonth": "Month",
+  "periodCustom": "Custom",
+  "vsStartOfPeriod": "VS start of period",
+  "weekShort": "W{number}"
 }

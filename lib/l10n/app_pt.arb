@@ -261,5 +261,19 @@
   "systemLanguage": "Idioma do sistema",
   "reminderNotificationTitle": "Lembre-se de registar as novas despesas!",
   "reminderNotificationBody": "O Sossoldi está à espera das suas últimas transações. Não perca de vista os seus movimentos financeiros e registe as despesas mais recentes.",
-  "incomeAndExpense": "Receita e despesa"
+  "incomeAndExpense": "Receita e despesa",
+  "searchDate": "DATE",
+  "dateRangeFrom": "From",
+  "dateRangeTo": "To",
+  "chartOptions": "Chart options",
+  "chartLine": "Line",
+  "chartLineInterpolated": "Interpolated",
+  "chartLineDayByDay": "Day by day",
+  "chartLineInterpolatedDescription": "The balances are joined by a smooth line: good to see the trend over the period.",
+  "chartLineDayByDayDescription": "The balance stays flat until a transaction changes it: shows the real balance of each day.",
+  "periodYear": "Year",
+  "periodMonth": "Month",
+  "periodCustom": "Custom",
+  "vsStartOfPeriod": "VS start of period",
+  "weekShort": "W{number}"
 }

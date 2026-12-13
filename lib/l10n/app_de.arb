@@ -261,5 +261,19 @@
   "systemLanguage": "Systemsprache",
   "reminderNotificationTitle": "Denk daran, neue Ausgaben einzutragen!",
   "reminderNotificationBody": "Sossoldi wartet auf deine neuesten Transaktionen. Behalte deine Finanzen im Blick und trage deine letzten Ausgaben ein.",
-  "incomeAndExpense": "Einnahme und Ausgabe"
+  "incomeAndExpense": "Einnahme und Ausgabe",
+  "searchDate": "DATE",
+  "dateRangeFrom": "From",
+  "dateRangeTo": "To",
+  "chartOptions": "Chart options",
+  "chartLine": "Line",
+  "chartLineInterpolated": "Interpolated",
+  "chartLineDayByDay": "Day by day",
+  "chartLineInterpolatedDescription": "The balances are joined by a smooth line: good to see the trend over the period.",
+  "chartLineDayByDayDescription": "The balance stays flat until a transaction changes it: shows the real balance of each day.",
+  "periodYear": "Year",
+  "periodMonth": "Month",
+  "periodCustom": "Custom",
+  "vsStartOfPeriod": "VS start of period",
+  "weekShort": "W{number}"
 }

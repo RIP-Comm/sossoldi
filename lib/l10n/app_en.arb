@@ -261,5 +261,26 @@
   "systemLanguage": "System language",
   "reminderNotificationTitle": "Remember to log new expenses!",
   "reminderNotificationBody": "Sossoldi is waiting for your latest transactions. Don't lose sight of your financial movements, and input your most recent expenses.",
-  "incomeAndExpense": "Income & Expense"
+  "incomeAndExpense": "Income & Expense",
+  "searchDate": "DATE",
+  "dateRangeFrom": "From",
+  "dateRangeTo": "To",
+  "chartOptions": "Chart options",
+  "chartLine": "Line",
+  "chartLineInterpolated": "Interpolated",
+  "chartLineDayByDay": "Day by day",
+  "chartLineInterpolatedDescription": "The balances are joined by a smooth line: good to see the trend over the period.",
+  "chartLineDayByDayDescription": "The balance stays flat until a transaction changes it: shows the real balance of each day.",
+  "periodYear": "Year",
+  "periodMonth": "Month",
+  "periodCustom": "Custom",
+  "vsStartOfPeriod": "VS start of period",
+  "weekShort": "W{number}",
+  "@weekShort": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  }
 }
