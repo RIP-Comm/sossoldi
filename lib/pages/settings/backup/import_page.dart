@@ -86,6 +86,37 @@ class _ImportPageState extends State<ImportPage> {
     mode: LaunchMode.externalApplication,
   );
 
+  static String _errorText(AppLocalizations l10n, CsvImportError error) =>
+      switch (error) {
+        CsvImportError.fileEmpty => l10n.csvErrorFileEmpty,
+        CsvImportError.headerTableMissing => l10n.csvErrorHeaderTableMissing,
+        CsvImportError.headerDuplicate => l10n.csvErrorHeaderDuplicate,
+        CsvImportError.rowLength => l10n.csvErrorRowLength,
+        CsvImportError.tableUnknown => l10n.csvErrorTableUnknown,
+        CsvImportError.columnUnknown => l10n.csvErrorColumnUnknown,
+        CsvImportError.columnMissing => l10n.csvErrorColumnMissing,
+        CsvImportError.valueMissing => l10n.csvErrorValueMissing,
+        CsvImportError.numberInvalid => l10n.csvErrorNumberInvalid,
+        CsvImportError.integerInvalid => l10n.csvErrorIntegerInvalid,
+        CsvImportError.booleanInvalid => l10n.csvErrorBooleanInvalid,
+        CsvImportError.dateInvalid => l10n.csvErrorDateInvalid,
+        CsvImportError.valueNotAllowed => l10n.csvErrorValueNotAllowed,
+        CsvImportError.idDuplicate => l10n.csvErrorIdDuplicate,
+        CsvImportError.idInvalid => l10n.csvErrorIdInvalid,
+        CsvImportError.amountNegative => l10n.csvErrorAmountNegative,
+        CsvImportError.accountNotFound => l10n.csvErrorAccountNotFound,
+        CsvImportError.categoryNotFound => l10n.csvErrorCategoryNotFound,
+        CsvImportError.categoryParentLoop => l10n.csvErrorCategoryParentLoop,
+        CsvImportError.transferDestinationMissing =>
+          l10n.csvErrorTransferDestinationMissing,
+        CsvImportError.transferDestinationUnexpected =>
+          l10n.csvErrorTransferDestinationUnexpected,
+        CsvImportError.mainAccountMultiple => l10n.csvErrorMainAccountMultiple,
+        CsvImportError.mainCurrencyMultiple =>
+          l10n.csvErrorMainCurrencyMultiple,
+        CsvImportError.databaseRejected => l10n.csvErrorDatabaseRejected,
+      };
+
   Future<void> _showCsvErrors(List<CsvImportIssue> issues) {
     final shown = issues.take(_maxShownErrors).toList();
     return showDialog<void>(
@@ -137,7 +168,7 @@ class _ImportPageState extends State<ImportPage> {
                                   text: '${shown[i].location}\n',
                                   style: theme.textTheme.bodySmall,
                                 ),
-                              TextSpan(text: shown[i].message),
+                              TextSpan(text: _errorText(l10n, shown[i].error)),
                             ],
                           ),
                         ),
