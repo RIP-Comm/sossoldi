@@ -20,6 +20,15 @@ PATROL_FLUTTER_COMMAND="fvm flutter" patrol test --target patrol_test/create_acc
 PATROL_FLUTTER_COMMAND="fvm flutter" patrol test
 ```
 
+## CI
+
+`.github/workflows/e2e.yml` runs every test in this folder on an Android 14 (API 34) Pixel 6 emulator, on each push
+and pull request. When a run fails, the Android test reports are attached to it as `patrol-reports.tar.gz` in the
+`patrol-reports` artifact.
+
+The workflow pins `patrol_cli` in `PATROL_CLI_VERSION`: when you upgrade `patrol` in `pubspec.yaml`, check the
+[compatibility table](https://patrol.leancode.co/documentation/compatibility-table) and bump it with it.
+
 ## Layout
 
 - `robots/`: one robot per screen, with the taps and checks for that screen
