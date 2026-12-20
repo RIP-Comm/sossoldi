@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../model/bank_account.dart';
@@ -8,6 +9,7 @@ import 'accounts_provider.dart';
 import 'budgets_provider.dart';
 import 'categories_provider.dart';
 import 'dashboard_provider.dart';
+import 'settings_provider.dart';
 import 'statistics_provider.dart';
 
 part 'transactions_provider.g.dart';
@@ -119,10 +121,30 @@ class SearchDateTo extends _$SearchDateTo {
   void setDate(DateTime? date) => state = date;
 }
 
+/// First and last day of the period the app opens on: the current month, or
+/// the current year when [year] is true.
+DateTimeRange initialFilterRange({required bool year, DateTime? now}) {
+  final today = now ?? DateTime.now();
+  return year
+      ? DateTimeRange(
+          start: DateTime(today.year, 1, 1),
+          end: DateTime(today.year, 12, 31),
+        )
+      : DateTimeRange(
+          start: DateTime(today.year, today.month, 1),
+          end: DateTime(today.year, today.month + 1, 0),
+        );
+}
+
+bool _startsOnYear(Ref ref) =>
+    ref.read(defaultPeriodSettingProvider) == DefaultPeriod.year;
+
+// The setting is read, not watched: changing it applies from the next start,
+// without resetting the period being looked at.
 @Riverpod(keepAlive: true)
 class FilterDateStart extends _$FilterDateStart {
   @override
-  DateTime build() => DateTime(DateTime.now().year, DateTime.now().month, 1);
+  DateTime build() => initialFilterRange(year: _startsOnYear(ref)).start;
 
   void setDate(DateTime date) => state = date;
 }
@@ -130,8 +152,7 @@ class FilterDateStart extends _$FilterDateStart {
 @Riverpod(keepAlive: true)
 class FilterDateEnd extends _$FilterDateEnd {
   @override
-  DateTime build() =>
-      DateTime(DateTime.now().year, DateTime.now().month + 1, 0);
+  DateTime build() => initialFilterRange(year: _startsOnYear(ref)).end;
 
   void setDate(DateTime date) => state = date;
 }
