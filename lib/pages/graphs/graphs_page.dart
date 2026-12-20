@@ -11,12 +11,10 @@ import '../../ui/extensions.dart';
 import '../../ui/widgets/line_chart.dart';
 import '../../model/transaction.dart';
 import '../../providers/currency_provider.dart';
-import '../../providers/settings_provider.dart';
 import '../../providers/statistics_provider.dart';
 import '../../ui/device.dart';
 import 'widgets/categories/categories_card.dart';
 import 'widgets/accounts/accounts_card.dart';
-import 'widgets/liquidity_chart_options.dart';
 import 'widgets/liquidity_period_selector.dart';
 
 /// Change of the balance between the last two points, in percent of the
@@ -75,7 +73,6 @@ class _GraphsPageState extends ConsumerState<GraphsPage> {
     final liquidity = ref.watch(liquiditySeriesProvider);
     final period = ref.watch(selectedLiquidityPeriodProvider);
     final currencyState = ref.watch(currencyStateProvider);
-    final chartStyle = ref.watch(liquidityChartStyleSettingProvider);
     final series = liquidity.value;
     final percentGainLoss = series == null
         ? null
@@ -98,23 +95,11 @@ class _GraphsPageState extends ConsumerState<GraphsPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          l10n.availableLiquidity,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.tune),
-                          tooltip: l10n.chartOptions,
-                          visualDensity: VisualDensity.compact,
-                          color: Theme.of(context).colorScheme.primary,
-                          onPressed: () => showLiquidityChartOptions(context),
-                        ),
-                      ],
+                    Text(
+                      l10n.availableLiquidity,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                     ),
                     RichText(
                       text: TextSpan(
@@ -176,9 +161,7 @@ class _GraphsPageState extends ConsumerState<GraphsPage> {
                     lineData: series.spots,
                     enableGapFilling: false,
                     period: Period.month,
-                    // Interpolato mostra l'andamento; giorno per giorno mostra
-                    // il saldo reale, piatto finché una transazione lo cambia.
-                    stepLine: chartStyle == LiquidityChartStyle.dayByDay,
+                    stepLine: true,
                     maxX: (series.length - 1).toDouble(),
                     labelInterval: period == LiquidityPeriod.custom
                         ? liquidityLabelStep(series).toDouble()
