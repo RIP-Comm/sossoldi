@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sossoldi/pages/graphs/widgets/categories/categories_bar_chart.dart';
 import 'package:sossoldi/providers/categories_provider.dart';
+import 'package:sossoldi/providers/settings_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('completedMonthsAverage', () {
@@ -42,6 +44,8 @@ void main() {
   });
 
   testWidgets('average line leaves out the month in progress', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now();
     // Every past month spent 100, the current one only 10 so far
     final totals = List.generate(
@@ -51,7 +55,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [monthlyTotalsProvider.overrideWith((ref) async => totals)],
+        overrides: [
+          monthlyTotalsProvider.overrideWith((ref) async => totals),
+          sharedPrefProvider.overrideWithValue(prefs),
+        ],
         child: const MaterialApp(
           home: Material(
             child: SingleChildScrollView(child: CategoriesBarChart()),
