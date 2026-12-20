@@ -69,7 +69,7 @@
   "contactUsTitle": "Contact us",
   "privacyIntro": "Sossoldi is built as an open source app. This service is provided by us at no cost and it is intended for use as is.\nWe are not interested in collecting any personal information. We believe such information is yours and yours alone. We do not store or transmit your personal details, nor do we include any advertising or analytics software that talks to third parties.\n",
   "privacyCollectBody": "Sossoldi does not collect any personal information or connect to the internet. Any information that you add in the app exists solely on your device and nowhere else.\n",
-  "privacyChangesBody": "We may update our Privacy Policy from time to time. Thus, you are advised to review this page periodically for any changes.\nThis policy is effective as of 2024-01-01\n",
+  "privacyChangesBody": "We may update our Privacy Policy from time to time. Thus, you are advised to review this page periodically for any changes.\nThis policy is effective as of 2024-01-01.\n",
   "contactUsBody": "If you have any questions or suggestions about our Privacy Policy, do not hesitate to contact us at \n",
   "collaboratorsTitle": "Collaborators",
   "meetTheTeam": "Meet the team",
@@ -276,5 +276,108 @@
         "type": "int"
       }
     }
+  },
+  "csvImportFailedTitle": "File not imported",
+  "csvImportFailedIntro": "{count, plural, =1{Nothing was changed. Fix this error in the file and import it again.} other{Nothing was changed. Fix these {count} errors in the file and import it again.}}",
+  "csvErrorCodesLink": "What do the error codes mean?",
+  "csvMoreErrors": "...and {count} more, shown after you fix these and import again.",
+  "csvErrorCodesFooter": "Error codes: {url}",
+  "csvErrorsCopied": "Errors copied",
+  "csvCopyErrors": "Copy errors",
+  "csvErrorFileEmpty": "The file is empty or has no data rows.",
+  "@csvErrorFileEmpty": {
+    "description": "Shown in the CSV import error dialog for CSV-FILE-EMPTY. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-file-empty"
+  },
+  "csvErrorHeaderTableMissing": "The first row must contain the column names, including \"table_name\".",
+  "@csvErrorHeaderTableMissing": {
+    "description": "Shown in the CSV import error dialog for CSV-HEADER-TABLE-MISSING. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-header-table-missing"
+  },
+  "csvErrorHeaderDuplicate": "A column name appears more than once in the first row.",
+  "@csvErrorHeaderDuplicate": {
+    "description": "Shown in the CSV import error dialog for CSV-HEADER-DUPLICATE. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-header-duplicate"
+  },
+  "csvErrorRowLength": "The row has a different number of values than the first row. Check for missing or extra separators.",
+  "@csvErrorRowLength": {
+    "description": "Shown in the CSV import error dialog for CSV-ROW-LENGTH. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-row-length"
+  },
+  "csvErrorTableUnknown": "The \"table_name\" value is empty or is not a Sossoldi table.",
+  "@csvErrorTableUnknown": {
+    "description": "Shown in the CSV import error dialog for CSV-TABLE-UNKNOWN. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-table-unknown"
+  },
+  "csvErrorColumnUnknown": "This table has no such column: leave the cell empty.",
+  "@csvErrorColumnUnknown": {
+    "description": "Shown in the CSV import error dialog for CSV-COLUMN-UNKNOWN. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-column-unknown"
+  },
+  "csvErrorColumnMissing": "A required column is missing from the first row.",
+  "@csvErrorColumnMissing": {
+    "description": "Shown in the CSV import error dialog for CSV-COLUMN-MISSING. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-column-missing"
+  },
+  "csvErrorValueMissing": "A value is required.",
+  "@csvErrorValueMissing": {
+    "description": "Shown in the CSV import error dialog for CSV-VALUE-MISSING. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-value-missing"
+  },
+  "csvErrorNumberInvalid": "This is not a number. Use a dot as decimal separator, e.g. 12.50.",
+  "@csvErrorNumberInvalid": {
+    "description": "Shown in the CSV import error dialog for CSV-NUMBER-INVALID. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-number-invalid"
+  },
+  "csvErrorIntegerInvalid": "This is not a whole number.",
+  "@csvErrorIntegerInvalid": {
+    "description": "Shown in the CSV import error dialog for CSV-INTEGER-INVALID. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-integer-invalid"
+  },
+  "csvErrorBooleanInvalid": "Use 1 (yes) or 0 (no).",
+  "@csvErrorBooleanInvalid": {
+    "description": "Shown in the CSV import error dialog for CSV-BOOLEAN-INVALID. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-boolean-invalid"
+  },
+  "csvErrorDateInvalid": "This is not a valid date. Use YYYY-MM-DD, optionally followed by the time (YYYY-MM-DD HH:MM:SS).",
+  "@csvErrorDateInvalid": {
+    "description": "Shown in the CSV import error dialog for CSV-DATE-INVALID. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-date-invalid"
+  },
+  "csvErrorValueNotAllowed": "This value is not allowed in this column.",
+  "@csvErrorValueNotAllowed": {
+    "description": "Shown in the CSV import error dialog for CSV-VALUE-NOT-ALLOWED. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-value-not-allowed"
+  },
+  "csvErrorIdDuplicate": "This id is already used by another row of the same table.",
+  "@csvErrorIdDuplicate": {
+    "description": "Shown in the CSV import error dialog for CSV-ID-DUPLICATE. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-id-duplicate"
+  },
+  "csvErrorIdInvalid": "The id must be a whole number greater than 0.",
+  "@csvErrorIdInvalid": {
+    "description": "Shown in the CSV import error dialog for CSV-ID-INVALID. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-id-invalid"
+  },
+  "csvErrorAmountNegative": "Amounts are always positive: the type (IN, OUT, TRSF) gives the direction.",
+  "@csvErrorAmountNegative": {
+    "description": "Shown in the CSV import error dialog for CSV-AMOUNT-NEGATIVE. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-amount-negative"
+  },
+  "csvErrorAccountNotFound": "There is no account with this id in the file.",
+  "@csvErrorAccountNotFound": {
+    "description": "Shown in the CSV import error dialog for CSV-ACCOUNT-NOT-FOUND. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-account-not-found"
+  },
+  "csvErrorCategoryNotFound": "There is no category with this id in the file.",
+  "@csvErrorCategoryNotFound": {
+    "description": "Shown in the CSV import error dialog for CSV-CATEGORY-NOT-FOUND. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-category-not-found"
+  },
+  "csvErrorCategoryParentLoop": "The category is its own parent, directly or through other categories.",
+  "@csvErrorCategoryParentLoop": {
+    "description": "Shown in the CSV import error dialog for CSV-CATEGORY-PARENT-LOOP. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-category-parent-loop"
+  },
+  "csvErrorTransferDestinationMissing": "A transfer (TRSF) needs the destination account in \"idBankAccountTransfer\".",
+  "@csvErrorTransferDestinationMissing": {
+    "description": "Shown in the CSV import error dialog for CSV-TRANSFER-DESTINATION-MISSING. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-transfer-destination-missing"
+  },
+  "csvErrorTransferDestinationUnexpected": "Only transfers (TRSF) have a destination account: leave it empty.",
+  "@csvErrorTransferDestinationUnexpected": {
+    "description": "Shown in the CSV import error dialog for CSV-TRANSFER-DESTINATION-UNEXPECTED. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-transfer-destination-unexpected"
+  },
+  "csvErrorMainAccountMultiple": "Only one account can have \"mainAccount\" = 1.",
+  "@csvErrorMainAccountMultiple": {
+    "description": "Shown in the CSV import error dialog for CSV-MAIN-ACCOUNT-MULTIPLE. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-main-account-multiple"
+  },
+  "csvErrorMainCurrencyMultiple": "Only one currency can have \"mainCurrency\" = 1.",
+  "@csvErrorMainCurrencyMultiple": {
+    "description": "Shown in the CSV import error dialog for CSV-MAIN-CURRENCY-MULTIPLE. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-main-currency-multiple"
+  },
+  "csvErrorDatabaseRejected": "The database refused this row.",
+  "@csvErrorDatabaseRejected": {
+    "description": "Shown in the CSV import error dialog for CSV-DATABASE-REJECTED. Words in quotes and codes like TRSF are column names or values: do not translate them. Explained at https://sossoldi.com/docs/csv-import/#csv-database-rejected"
   }
 }
