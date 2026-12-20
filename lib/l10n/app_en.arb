@@ -266,6 +266,10 @@
   "dateRangeFrom": "From",
   "dateRangeTo": "To",
   "vsStartOfPeriod": "VS start of period",
+  "wholeYear": "Whole year {year}",
+  "customRange": "Custom range…",
+  "defaultPeriod": "Default period",
+  "currentYear": "Current year",
   "weekShort": "W{number}",
   "@weekShort": {
     "placeholders": {
