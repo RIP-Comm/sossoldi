@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../services/database/repositories/transactions_repository.dart';
 import 'accounts_provider.dart';
+import 'transactions_provider.dart';
 
 part 'statistics_provider.g.dart';
 
@@ -66,39 +67,8 @@ class Statistics extends _$Statistics {
   }
 }
 
-enum LiquidityPeriod { year, month, custom }
-
-@Riverpod(keepAlive: true)
-class SelectedLiquidityPeriod extends _$SelectedLiquidityPeriod {
-  @override
-  LiquidityPeriod build() => LiquidityPeriod.year;
-
-  void setValue(LiquidityPeriod value) => state = value;
-}
-
-@Riverpod(keepAlive: true)
-class LiquidityAnchor extends _$LiquidityAnchor {
-  @override
-  DateTime build() => DateTime.now();
-
-  void setDate(DateTime date) => state = date;
-}
-
-@Riverpod(keepAlive: true)
-class LiquidityCustomFrom extends _$LiquidityCustomFrom {
-  @override
-  DateTime? build() => null;
-
-  void setDate(DateTime? date) => state = date;
-}
-
-@Riverpod(keepAlive: true)
-class LiquidityCustomTo extends _$LiquidityCustomTo {
-  @override
-  DateTime? build() => null;
-
-  void setDate(DateTime? date) => state = date;
-}
+/// Shortest range drawn by the liquidity chart, in days.
+const int liquidityMinDays = 5;
 
 class LiquidityRange {
   const LiquidityRange(this.start, this.end);
@@ -107,30 +77,18 @@ class LiquidityRange {
   final DateTime end;
 }
 
-LiquidityRange? liquidityRange(
-  LiquidityPeriod period,
-  DateTime anchor,
-  DateTime? customFrom,
-  DateTime? customTo,
-) {
-  switch (period) {
-    case LiquidityPeriod.year:
-      return LiquidityRange(
-        DateTime(anchor.year, 1, 1),
-        DateTime(anchor.year, 12, 31),
-      );
-    case LiquidityPeriod.month:
-      return LiquidityRange(
-        DateTime(anchor.year, anchor.month, 1),
-        DateTime(anchor.year, anchor.month + 1, 0),
-      );
-    case LiquidityPeriod.custom:
-      if (customFrom == null || customTo == null) return null;
-      return LiquidityRange(
-        DateUtils.dateOnly(customFrom),
-        DateUtils.dateOnly(customTo),
-      );
+/// The range drawn by the liquidity chart: the selected one, widened back to
+/// [liquidityMinDays] days when it is shorter, so the chart has room to draw.
+LiquidityRange liquidityRange(DateTime start, DateTime end) {
+  final from = DateUtils.dateOnly(start);
+  final to = DateUtils.dateOnly(end);
+  if (daysBetween(from, to) + 1 >= liquidityMinDays) {
+    return LiquidityRange(from, to);
   }
+  return LiquidityRange(
+    DateTime(to.year, to.month, to.day - (liquidityMinDays - 1)),
+    to,
+  );
 }
 
 int daysBetween(DateTime from, DateTime to) => DateTime.utc(
@@ -155,6 +113,8 @@ class LiquiditySeries {
   final double endBalance;
 
   DateTime dateAt(int x) => DateTime(start.year, start.month, start.day + x);
+
+  DateTime get end => dateAt(length - 1);
 }
 
 LiquiditySeries buildLiquiditySeries({
@@ -216,14 +176,11 @@ LiquiditySeries buildLiquiditySeries({
 }
 
 @Riverpod(keepAlive: true)
-Future<LiquiditySeries?> liquiditySeries(Ref ref) async {
+Future<LiquiditySeries> liquiditySeries(Ref ref) async {
   final range = liquidityRange(
-    ref.watch(selectedLiquidityPeriodProvider),
-    ref.watch(liquidityAnchorProvider),
-    ref.watch(liquidityCustomFromProvider),
-    ref.watch(liquidityCustomToProvider),
+    ref.watch(filterDateStartProvider),
+    ref.watch(filterDateEndProvider),
   );
-  if (range == null) return null;
 
   final accounts = await ref.watch(accountsProvider.future);
   final double currentBalance = accounts

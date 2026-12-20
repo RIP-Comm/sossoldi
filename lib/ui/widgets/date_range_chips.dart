@@ -10,8 +10,6 @@ class DateRangeChips extends StatelessWidget {
     required this.to,
     required this.onFromChanged,
     required this.onToChanged,
-    this.minDays = 1,
-    this.allowClear = true,
     super.key,
   });
 
@@ -19,16 +17,13 @@ class DateRangeChips extends StatelessWidget {
   final DateTime? to;
   final ValueChanged<DateTime?> onFromChanged;
   final ValueChanged<DateTime?> onToChanged;
-  final int minDays;
-  final bool allowClear;
 
   Future<void> _pickDate(BuildContext context, {required bool isFrom}) async {
-    final gap = Duration(days: minDays - 1);
     final firstDate = isFrom
         ? DateTime(1970)
-        : (from != null ? DateUtils.dateOnly(from!).add(gap) : DateTime(1970));
+        : (from != null ? DateUtils.dateOnly(from!) : DateTime(1970));
     final lastDate = isFrom
-        ? (to != null ? DateUtils.dateOnly(to!).subtract(gap) : DateTime(2100))
+        ? (to != null ? DateUtils.dateOnly(to!) : DateTime(2100))
         : DateTime(2100);
     var initialDate = (isFrom ? from : to) ?? DateTime.now();
     if (initialDate.isBefore(firstDate)) initialDate = firstDate;
@@ -70,7 +65,7 @@ class DateRangeChips extends StatelessWidget {
         ),
         onSelected: (_) => _pickDate(context, isFrom: isFrom),
         deleteIconColor: color,
-        onDeleted: selected && allowClear
+        onDeleted: selected
             ? () => isFrom ? onFromChanged(null) : onToChanged(null)
             : null,
       ),

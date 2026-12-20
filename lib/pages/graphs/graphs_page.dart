@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../ui/extensions.dart';
+import '../../ui/formatters/formatted_date_range.dart';
 import '../../ui/widgets/line_chart.dart';
 import '../../model/transaction.dart';
 import '../../providers/currency_provider.dart';
@@ -15,7 +16,7 @@ import '../../providers/statistics_provider.dart';
 import '../../ui/device.dart';
 import 'widgets/categories/categories_card.dart';
 import 'widgets/accounts/accounts_card.dart';
-import 'widgets/liquidity_period_selector.dart';
+import '../transactions/widgets/month_selector.dart';
 
 /// Change of the balance between the last two points, in percent of the
 /// previous balance (in absolute value, so a negative balance that improves is
@@ -35,24 +36,30 @@ double? periodChange(double start, double end) {
 int liquidityLabelStep(LiquiditySeries series) =>
     max(1, ((series.length - 1) / 5).ceil());
 
+/// Months for a whole year, weeks for a whole month, otherwise about six
+/// evenly spaced dates.
+double liquidityLabelInterval(LiquiditySeries series) =>
+    isWholeYear(series.start, series.end) ||
+        isWholeMonth(series.start, series.end)
+    ? 1
+    : liquidityLabelStep(series).toDouble();
+
 String liquidityAxisLabel(
   AppLocalizations l10n,
   LiquiditySeries series,
-  LiquidityPeriod period,
   int x,
 ) {
   final date = series.dateAt(x);
-  switch (period) {
-    case LiquidityPeriod.year:
-      return date.day == 1 ? DateFormat.MMM().format(date) : '';
-    case LiquidityPeriod.month:
-      return x % 7 == 0 ? l10n.weekShort(x ~/ 7 + 1) : '';
-    case LiquidityPeriod.custom:
-      if (x % liquidityLabelStep(series) != 0) return '';
-      return series.length <= 366
-          ? DateFormat('d MMM').format(date)
-          : DateFormat('MMM yy').format(date);
+  if (isWholeYear(series.start, series.end)) {
+    return date.day == 1 ? DateFormat.MMM().format(date) : '';
   }
+  if (isWholeMonth(series.start, series.end)) {
+    return x % 7 == 0 ? l10n.weekShort(x ~/ 7 + 1) : '';
+  }
+  if (x % liquidityLabelStep(series) != 0) return '';
+  return series.length <= 366
+      ? DateFormat('d MMM').format(date)
+      : DateFormat('MMM yy').format(date);
 }
 
 String liquidityTooltipLabel(LiquiditySeries series, int x) =>
@@ -71,7 +78,6 @@ class _GraphsPageState extends ConsumerState<GraphsPage> {
   @override
   Widget build(BuildContext context) {
     final liquidity = ref.watch(liquiditySeriesProvider);
-    final period = ref.watch(selectedLiquidityPeriodProvider);
     final currencyState = ref.watch(currencyStateProvider);
     final series = liquidity.value;
     final percentGainLoss = series == null
@@ -149,27 +155,22 @@ class _GraphsPageState extends ConsumerState<GraphsPage> {
                     ],
                   ),
                 const SizedBox(height: Sizes.md),
-                const LiquidityPeriodSelector(),
+                const MonthSelector(type: MonthSelectorType.simple),
               ],
             ),
           ),
           liquidity.when(
             skipLoadingOnReload: true,
-            data: (series) => series == null
-                ? const SizedBox.shrink()
-                : LineChartWidget(
-                    lineData: series.spots,
-                    enableGapFilling: false,
-                    period: Period.month,
-                    stepLine: true,
-                    maxX: (series.length - 1).toDouble(),
-                    labelInterval: period == LiquidityPeriod.custom
-                        ? liquidityLabelStep(series).toDouble()
-                        : 1,
-                    bottomLabel: (x) =>
-                        liquidityAxisLabel(l10n, series, period, x),
-                    tooltipLabel: (x) => liquidityTooltipLabel(series, x),
-                  ),
+            data: (series) => LineChartWidget(
+              lineData: series.spots,
+              enableGapFilling: false,
+              period: Period.month,
+              stepLine: true,
+              maxX: (series.length - 1).toDouble(),
+              labelInterval: liquidityLabelInterval(series),
+              bottomLabel: (x) => liquidityAxisLabel(l10n, series, x),
+              tooltipLabel: (x) => liquidityTooltipLabel(series, x),
+            ),
             loading: () => const SizedBox(),
             error: (error, stack) => Text(l10n.errorOccurred(error)),
           ),
