@@ -230,10 +230,57 @@ class TransactionsRepository {
     );
   }
 
-  Future<List> dailyTotalsFrom(DateTime start) async {
-    return _transactionByFrequencyAndPeriod(
-      recurrence: Recurrence.daily,
-      dateRangeStart: start,
+  /// Daily inflows and outflows for the same accounts included in the
+  /// current net worth (including inactive accounts, excluding deleted ones).
+  /// A transfer only affects liquidity on the side that belongs to net worth.
+  Future<List<Map<String, Object?>>> dailyTotalsFrom(DateTime start) async {
+    final db = await _sossoldiDB.database;
+    // Calculate how much money enters and leaves net-worth accounts each day.
+    // Count each side of a transfer only if its account is included, so a
+    // transfer between two included accounts has no effect on liquidity.
+    // Include all movements since the start date so the chart can reconstruct
+    // historical balances by working backwards from the current net worth.
+    return db.rawQuery(
+      '''
+      WITH net_worth_accounts AS (
+        SELECT ${BankAccountFields.id} AS id
+        FROM $bankAccountTable
+        WHERE ${BankAccountFields.countNetWorth} = 1
+          AND ${BankAccountFields.deletedAt} IS NULL
+      ),
+      transactions_in_period AS (
+        SELECT
+          strftime('%Y-%m-%d', t.${TransactionFields.date}) AS day,
+          t.${TransactionFields.type} AS type,
+          t.${TransactionFields.amount} AS amount,
+          source.id IS NOT NULL AS source_in_net_worth,
+          destination.id IS NOT NULL AS destination_in_net_worth
+        FROM "$transactionTable" t
+        LEFT JOIN net_worth_accounts source
+          ON t.${TransactionFields.idBankAccount} = source.id
+        LEFT JOIN net_worth_accounts destination
+          ON t.${TransactionFields.idBankAccountTransfer} = destination.id
+        WHERE strftime('%Y-%m-%d', t.${TransactionFields.date}) >= ?
+      )
+      SELECT
+        day,
+        SUM(CASE
+          WHEN type = 'IN' AND source_in_net_worth THEN amount
+          WHEN type = 'TRSF' AND destination_in_net_worth THEN amount
+          ELSE 0
+        END) AS income,
+        SUM(CASE
+          WHEN type = 'OUT' AND source_in_net_worth THEN amount
+          WHEN type = 'TRSF' AND source_in_net_worth THEN amount
+          ELSE 0
+        END) AS expense
+      FROM transactions_in_period
+      WHERE source_in_net_worth
+        OR (type = 'TRSF' AND destination_in_net_worth)
+      GROUP BY day
+      ORDER BY day
+      ''',
+      [start.toIso8601String().substring(0, 10)],
     );
   }
 

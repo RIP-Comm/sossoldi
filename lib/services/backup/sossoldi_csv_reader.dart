@@ -264,7 +264,12 @@ class SossoldiCsvReader {
       for (var j = 0; j < header.length; j++) {
         if (j == tableIndex || header[j].isEmpty) continue;
         final value = cells[j];
-        if (value.trim().isEmpty) continue;
+        // Recurring transactions store an optional description as a non-null
+        // string, which can legitimately be empty in an exported backup.
+        final isRecurringNote =
+            table == recurringTransactionTable &&
+            header[j] == RecurringTransactionFields.note;
+        if (value.trim().isEmpty && !isRecurringNote) continue;
         if (schema.containsKey(header[j])) {
           raw[header[j]] = value;
         } else {

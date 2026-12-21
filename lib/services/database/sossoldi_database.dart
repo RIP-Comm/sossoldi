@@ -3,7 +3,6 @@ import 'dart:math'; // used for random number generation in demo data
 import 'dart:developer' as dev;
 
 import 'package:csv/csv.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:sqflite/sqflite.dart';
@@ -73,11 +72,6 @@ class SossoldiDatabase {
 
   Future<String> exportToCSV() async {
     final db = await database;
-    final Directory documentsDir = await getApplicationDocumentsDirectory();
-    final String csvDir = join(documentsDir.path, 'sossoldi_exports');
-
-    // Create exports directory if it doesn't exist
-    await Directory(csvDir).create(recursive: true);
 
     // Get all table names
     final List<Map<String, dynamic>> tables = await db.rawQuery(
