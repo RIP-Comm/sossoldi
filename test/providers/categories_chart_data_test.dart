@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sossoldi/model/transaction.dart';
 import 'package:sossoldi/providers/categories_provider.dart';
+import 'package:sossoldi/providers/settings_provider.dart';
 import 'package:sossoldi/providers/transactions_provider.dart';
 import 'package:sossoldi/services/database/sossoldi_database.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqflite_ffi;
 
 import '../test_utils/sql_utils.dart';
@@ -12,8 +14,11 @@ void main() {
   group("Categories chart data", () {
     late SossoldiDatabase sossoldiDatabase;
     late ProviderContainer container;
+    late SharedPreferences sharedPreferences;
 
     setUpAll(() async {
+      SharedPreferences.setMockInitialValues({});
+      sharedPreferences = await SharedPreferences.getInstance();
       sqflite_ffi.sqfliteFfiInit();
       sqflite_ffi.databaseFactory = sqflite_ffi.databaseFactoryFfi;
       sossoldiDatabase = SossoldiDatabase(dbName: 'categories_chart_test.db');
@@ -42,7 +47,10 @@ void main() {
       );
 
       container = ProviderContainer(
-        overrides: [databaseProvider.overrideWithValue(sossoldiDatabase)],
+        overrides: [
+          databaseProvider.overrideWithValue(sossoldiDatabase),
+          sharedPrefProvider.overrideWithValue(sharedPreferences),
+        ],
       );
     });
 

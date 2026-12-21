@@ -7,10 +7,12 @@ import '../../../model/currency.dart';
 import '../../../providers/currency_provider.dart';
 import '../../../providers/authentication_provider.dart';
 import '../../../providers/locale_provider.dart';
+import '../../../providers/settings_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../services/database/repositories/currency_repository.dart';
 import '../../../ui/device.dart';
 import 'widgets/currency_selector_dialog.dart';
+import 'widgets/default_period_selector_dialog.dart';
 import 'widgets/language_selector_dialog.dart';
 
 class GeneralSettingsPage extends ConsumerStatefulWidget {
@@ -37,6 +39,7 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
         .selectAll();
     final requiresAuthenticationState = ref.watch(authenticationStateProvider);
     final selectedLocale = ref.watch(appLocaleProvider);
+    final defaultPeriod = ref.watch(defaultPeriodSettingProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -177,6 +180,34 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
                               fontSize: 20,
                             ),
                           ),
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Text(
+                  l10n.defaultPeriod,
+                  style: Theme.of(context).textTheme.titleLarge!.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const Spacer(),
+                GestureDetector(
+                  onTap: () =>
+                      DefaultPeriodSelectorDialog.selectDefaultPeriodDialog(
+                        context,
+                      ),
+                  child: CircleAvatar(
+                    radius: 30.0,
+                    backgroundColor: blue5,
+                    child: Icon(
+                      defaultPeriod == DefaultPeriod.year
+                          ? Icons.calendar_today
+                          : Icons.calendar_view_month,
+                      size: 25.0,
+                      color: Theme.of(context).colorScheme.onPrimary,
+                    ),
                   ),
                 ),
               ],

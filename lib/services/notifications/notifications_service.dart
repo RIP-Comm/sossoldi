@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../providers/settings_provider.dart';
@@ -37,48 +38,56 @@ class NotificationService {
         ?.createNotificationChannel(channel);
   }
 
-  Future<void> requestNotificationPermissions() async {
-    if (Platform.isIOS) {
-      await notificationsPlugin
+  static const _permissionsAskedKey = 'notification_permissions_asked';
+
+  static AndroidFlutterLocalNotificationsPlugin? get _android =>
+      notificationsPlugin
           .resolvePlatformSpecificImplementation<
-            IOSFlutterLocalNotificationsPlugin
-          >()
-          ?.requestPermissions(alert: true, badge: true, sound: true);
-    } else if (Platform.isAndroid) {
-      bool? notificationEnabled =
-          await notificationsPlugin
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+
+  Future<void> requestPermissionsOnFirstStart(SharedPreferences prefs) async {
+    if (prefs.getBool(_permissionsAskedKey) ?? false) return;
+    await prefs.setBool(_permissionsAskedKey, true);
+    await requestNotificationPermissions();
+  }
+
+  Future<bool> requestNotificationPermissions() async {
+    if (Platform.isIOS) {
+      return await notificationsPlugin
               .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin
+                IOSFlutterLocalNotificationsPlugin
               >()
-              ?.areNotificationsEnabled() ??
+              ?.requestPermissions(alert: true, badge: true, sound: true) ??
           false;
-      // If notificaitons are not enabled popup the request
-      if (!notificationEnabled) {
-        notificationEnabled =
-            await notificationsPlugin
-                .resolvePlatformSpecificImplementation<
-                  AndroidFlutterLocalNotificationsPlugin
-                >()
-                ?.requestNotificationsPermission() ??
-            false;
-      }
-      if (notificationEnabled) {
-        bool? canSchedule =
-            await notificationsPlugin
-                .resolvePlatformSpecificImplementation<
-                  AndroidFlutterLocalNotificationsPlugin
-                >()
-                ?.canScheduleExactNotifications() ??
-            false;
-        if (!canSchedule) {
-          await notificationsPlugin
-              .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin
-              >()
-              ?.requestExactAlarmsPermission();
-        }
-      }
     }
+    if (!Platform.isAndroid) return true;
+
+    var notificationsEnabled =
+        await _android?.areNotificationsEnabled() ?? false;
+    if (!notificationsEnabled) {
+      notificationsEnabled =
+          await _android?.requestNotificationsPermission() ?? false;
+    }
+    if (!notificationsEnabled) return false;
+    if (await _android?.canScheduleExactNotifications() ?? false) return true;
+    return await _android?.requestExactAlarmsPermission() ?? false;
+  }
+
+  static Future<bool> hasReminderPermissions() async {
+    if (!Platform.isAndroid) return true;
+    return (await _android?.areNotificationsEnabled() ?? false) &&
+        (await _android?.canScheduleExactNotifications() ?? false);
+  }
+
+  static Future<void> turnOffReminderIfNotAllowed(
+    SharedPreferences prefs,
+  ) async {
+    if (!(prefs.getBool('transaction-reminder') ?? false)) return;
+    if (await hasReminderPermissions()) return;
+    await prefs.remove('transaction-reminder');
+    await prefs.remove('transaction-reminder-cadence');
+    await cancelNotification();
   }
 
   static Future<void> scheduleNotification({

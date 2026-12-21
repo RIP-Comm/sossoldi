@@ -28,7 +28,6 @@ void main() async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
-  NotificationService().requestNotificationPermissions();
   NotificationService().initializeNotifications();
   tz.initializeTimeZones();
   tz.setLocalLocation(tz.local);
@@ -37,6 +36,9 @@ void main() async {
 
   final SharedPreferences sharedPreferences =
       await SharedPreferences.getInstance();
+
+  NotificationService().requestPermissionsOnFirstStart(sharedPreferences);
+  await NotificationService.turnOffReminderIfNotAllowed(sharedPreferences);
 
   // KV migration from the 'is_first_login' key to 'onboarding_completed'
   // to correctly handle the completion of the onboarding process

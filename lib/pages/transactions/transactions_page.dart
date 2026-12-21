@@ -56,8 +56,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage>
       );
     }
 
-    _tabController = TabController(vsync: this, length: myTabs.length);
-
     ref.listen(
       duplicatedTransactionProvider,
       (prev, curr) => showDuplicatedTransactionSnackBar(

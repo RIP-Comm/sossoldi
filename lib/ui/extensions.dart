@@ -53,6 +53,19 @@ extension StringExtension on String {
 extension NumExtension on num {
   String toCurrency() => toStringAsFixed(2);
 
+  /// Like [toCurrency], with a narrow space every three digits.
+  /// 1234567.8.toGroupedCurrency(); // '1 234 567.80'
+  String toGroupedCurrency() {
+    final parts = abs().toStringAsFixed(2).split('.');
+    final digits = parts[0];
+    final buffer = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buffer.write('\u202F');
+      buffer.write(digits[i]);
+    }
+    return '${this < 0 ? '-' : ''}$buffer.${parts[1]}';
+  }
+
   Color toColor() => this >= 0 ? green : red;
 }
 

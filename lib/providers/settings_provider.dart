@@ -36,6 +36,27 @@ class VisibilityAmount extends _$VisibilityAmount {
   }
 }
 
+/// Period selected when the app opens, in the transactions and graphs pages.
+enum DefaultPeriod { month, year }
+
+@Riverpod(keepAlive: true)
+class DefaultPeriodSetting extends _$DefaultPeriodSetting {
+  static const _key = 'default_period';
+
+  @override
+  DefaultPeriod build() {
+    final SharedPreferences prefs = ref.watch(sharedPrefProvider);
+    return DefaultPeriod.values.asNameMap()[prefs.getString(_key)] ??
+        DefaultPeriod.month;
+  }
+
+  Future<void> setPeriod(DefaultPeriod period) async {
+    final SharedPreferences prefs = ref.read(sharedPrefProvider);
+    await prefs.setString(_key, period.name);
+    state = period;
+  }
+}
+
 enum NotificationReminderType { none, daily, weekly, monthly }
 
 @Riverpod(keepAlive: true)

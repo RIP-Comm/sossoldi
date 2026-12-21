@@ -57,8 +57,11 @@ class NotificationsSettings extends ConsumerWidget {
                     Switch.adaptive(
                       value: isTrscReminderEnabled,
                       onChanged: (value) async {
-                        await NotificationService()
-                            .requestNotificationPermissions();
+                        if (value &&
+                            !await NotificationService()
+                                .requestNotificationPermissions()) {
+                          return;
+                        }
                         ref
                             .read(notificationsProvider.notifier)
                             .updateNotificationReminder(active: value);

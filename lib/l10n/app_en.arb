@@ -262,6 +262,22 @@
   "reminderNotificationTitle": "Remember to log new expenses!",
   "reminderNotificationBody": "Sossoldi is waiting for your latest transactions. Don't lose sight of your financial movements, and input your most recent expenses.",
   "incomeAndExpense": "Income & Expense",
+  "searchDate": "DATE",
+  "dateRangeFrom": "From",
+  "dateRangeTo": "To",
+  "vsStartOfPeriod": "VS start of period",
+  "wholeYear": "Whole year {year}",
+  "customRange": "Custom range…",
+  "defaultPeriod": "Default period",
+  "currentYear": "Current year",
+  "weekShort": "W{number}",
+  "@weekShort": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "csvImportFailedTitle": "File not imported",
   "csvImportFailedIntro": "{count, plural, =1{Nothing was changed. Fix this error in the file and import it again.} other{Nothing was changed. Fix these {count} errors in the file and import it again.}}",
   "csvErrorCodesLink": "What do the error codes mean?",
