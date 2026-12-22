@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sossoldi/model/bank_account.dart';
+import 'package:sossoldi/model/recurring_transaction.dart';
 import 'package:sossoldi/model/transaction.dart';
 import 'package:sossoldi/services/database/sossoldi_database.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
@@ -83,5 +84,26 @@ void main() {
 
     expect(results, {bankAccountTable: true});
     expect(await count(bankAccountTable), 1);
+  });
+
+  test('CSV export restores recurring transactions with empty notes', () async {
+    final recurring = await db.query(recurringTransactionTable, orderBy: 'id');
+    for (final (index, note) in ['', '  ', 'Rent'].indexed) {
+      await db.update(
+        recurringTransactionTable,
+        {RecurringTransactionFields.note: note},
+        where: 'id = ?',
+        whereArgs: [recurring[index][RecurringTransactionFields.id]],
+      );
+    }
+    final before = await db.query(recurringTransactionTable, orderBy: 'id');
+    final transactionCount = await count(transactionTable);
+    final path = await writeCsv(await sossoldiDatabase.exportToCSV());
+
+    await sossoldiDatabase.clearDatabase();
+    await sossoldiDatabase.importFromCSV(path);
+
+    expect(await db.query(recurringTransactionTable, orderBy: 'id'), before);
+    expect(await count(transactionTable), transactionCount);
   });
 }
