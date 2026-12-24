@@ -148,4 +148,82 @@ void main() {
       );
     },
   );
+
+  group('payment created before its start date', () {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    Future<RecurringTransaction> insertPlanned({
+      required DateTime createdAt,
+      required DateTime fromDate,
+    }) async {
+      final recurring = await repository.insert(
+        RecurringTransaction(
+          fromDate: fromDate,
+          lastInsertion: fromDate,
+          amount: 800,
+          note: 'Rent',
+          recurrency: Recurrence.monthly,
+          idCategory: 1,
+          type: TransactionType.expense,
+          idBankAccount: 1,
+          createdAt: createdAt,
+          updatedAt: createdAt,
+        ),
+      );
+      return recurring!;
+    }
+
+    Future<List<DateTime>> generatedDates(
+      RecurringTransaction recurring,
+    ) async {
+      final db = await sossoldiDatabase.database;
+      final rows = await db.query(
+        transactionTable,
+        where: '${TransactionFields.idRecurringTransaction} = ?',
+        whereArgs: [recurring.id],
+        orderBy: TransactionFields.date,
+      );
+      return [for (final row in rows) Transaction.fromJson(row).date];
+    }
+
+    test('gets its first transaction on the start date, once', () async {
+      final recurring = await insertPlanned(
+        createdAt: DateTime(now.year, now.month, now.day - 8, 18, 30),
+        fromDate: today,
+      );
+
+      await repository.checkRecurringTransactions();
+      await repository.checkRecurringTransactions();
+
+      expect(await generatedDates(recurring), [today]);
+      expect((await repository.selectById(recurring.id!)).lastInsertion, today);
+    });
+
+    test('gets the start date and the months after it', () async {
+      final recurring = await insertPlanned(
+        createdAt: DateTime(now.year, now.month - 3, 1),
+        fromDate: DateTime(now.year, now.month - 2, 1),
+      );
+
+      await repository.checkRecurringTransactions();
+
+      expect(await generatedDates(recurring), [
+        DateTime(now.year, now.month - 2, 1),
+        DateTime(now.year, now.month - 1, 1),
+        DateTime(now.year, now.month, 1),
+      ]);
+    });
+
+    test('gets nothing while the start date is still ahead', () async {
+      final recurring = await insertPlanned(
+        createdAt: now,
+        fromDate: DateTime(now.year, now.month, now.day + 1),
+      );
+
+      await repository.checkRecurringTransactions();
+
+      expect(await generatedDates(recurring), isEmpty);
+    });
+  });
 }

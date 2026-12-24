@@ -95,5 +95,36 @@ void main() {
       final updated = await repository.selectById(inserted.id!);
       expect(updated.toDate, isNull);
     });
+
+    test("creates a payment that starts later without a transaction", () async {
+      final accounts = await container.read(accountsProvider.future);
+      final categories = await container.read(categoriesProvider.future);
+      final before = DateTime.now();
+      final start = DateTime(before.year, before.month, before.day + 8);
+
+      container
+          .read(selectedBankAccountProvider.notifier)
+          .setAccount(accounts.first);
+      container
+          .read(selectedCategoryProvider.notifier)
+          .setCategory(categories.first);
+      container.read(selectedDateProvider.notifier).setDate(start);
+      final created = await container
+          .read(recurringTransactionsProvider.notifier)
+          .create(800, 'Rent', TransactionType.expense);
+
+      final saved = await repository.selectById(created!.id!);
+      expect(saved.fromDate, start);
+      expect(saved.createdAt!.isBefore(before), isFalse);
+      expect(saved.createdAt!.isAfter(DateTime.now()), isFalse);
+
+      final db = await sossoldiDatabase.database;
+      final transactions = await db.query(
+        transactionTable,
+        where: '${TransactionFields.idRecurringTransaction} = ?',
+        whereArgs: [saved.id],
+      );
+      expect(transactions, isEmpty);
+    });
   });
 }
