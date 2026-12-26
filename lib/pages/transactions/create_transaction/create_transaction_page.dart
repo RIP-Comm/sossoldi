@@ -18,6 +18,7 @@ import '../../../ui/extensions.dart';
 import "widgets/account_selector.dart";
 import 'widgets/amount_section.dart';
 import "widgets/category_selector.dart";
+import 'widgets/details_list_disabled_tile.dart';
 import 'widgets/details_list_tile.dart';
 import 'widgets/duplicate_transaction_dialog.dart';
 import 'widgets/label_list_tile.dart';
@@ -40,6 +41,8 @@ class _CreateTransactionPage extends ConsumerState<CreateTransactionPage> {
   bool _isSaveEnabled = false;
   CategoryTransaction? _suggestedCategory;
   String? _suggestedLabel;
+
+  bool get _isReconciliation => widget.transaction?.reconciliation ?? false;
 
   @override
   void initState() {
@@ -114,7 +117,7 @@ class _CreateTransactionPage extends ConsumerState<CreateTransactionPage> {
       switch (selectedType) {
         case TransactionType.expense:
         case TransactionType.income:
-          _isSaveEnabled &= selectedCategory;
+          _isSaveEnabled &= selectedCategory || _isReconciliation;
           break;
         case TransactionType.transfer:
           _isSaveEnabled &= selectedAccountTransfer;
@@ -264,19 +267,20 @@ class _CreateTransactionPage extends ConsumerState<CreateTransactionPage> {
         ),
         actions: [
           if (widget.transaction != null) ...[
-            IconButton(
-              icon: Icon(
-                Icons.copy,
-                size: 20,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              onPressed: () => showDialog(
-                context: context,
-                builder: (_) => DuplicateTransactionDialog(
-                  transaction: widget.transaction!,
+            if (!_isReconciliation)
+              IconButton(
+                icon: Icon(
+                  Icons.copy,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => DuplicateTransactionDialog(
+                    transaction: widget.transaction!,
+                  ),
                 ),
               ),
-            ),
             IconButton(
               icon: Icon(
                 Icons.delete_outline,
@@ -332,7 +336,10 @@ class _CreateTransactionPage extends ConsumerState<CreateTransactionPage> {
         padding: const EdgeInsets.only(bottom: Sizes.md * 6),
         child: Column(
           children: [
-            AmountSection(amountController),
+            AmountSection(
+              amountController,
+              typeEditingPermitted: !_isReconciliation,
+            ),
             Container(
               alignment: Alignment.centerLeft,
               padding: const EdgeInsets.only(
@@ -351,113 +358,136 @@ class _CreateTransactionPage extends ConsumerState<CreateTransactionPage> {
               color: Theme.of(context).colorScheme.surface,
               child: Column(
                 children: [
-                  LabelListTile(noteController),
-                  const Divider(),
-                  if (selectedType != TransactionType.transfer) ...[
-                    DetailsListTile(
+                  if (_isReconciliation) ...[
+                    NonEditableDetailsListTile(
+                      title: AppLocalizations.of(context)!.description,
+                      icon: Icons.description,
+                      value: widget.transaction!.note,
+                    ),
+                    const Divider(),
+                    NonEditableDetailsListTile(
                       title: AppLocalizations.of(context)!.account,
                       icon: Icons.account_balance_wallet,
                       value: ref.watch(selectedBankAccountProvider)?.name,
-                      callback: () {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        showModalBottomSheet(
-                          context: context,
-                          clipBehavior: Clip.antiAliasWithSaveLayer,
-                          isScrollControlled: true,
-                          useSafeArea: true,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.only(
-                              topLeft: Radius.circular(Sizes.borderRadius),
-                              topRight: Radius.circular(Sizes.borderRadius),
-                            ),
-                          ),
-                          builder: (_) => DraggableScrollableSheet(
-                            expand: false,
-                            minChildSize: 0.5,
-                            initialChildSize: 0.7,
-                            maxChildSize: 0.9,
-                            builder: (_, controller) =>
-                                AccountSelector(scrollController: controller),
-                          ),
-                        );
-                      },
                     ),
                     const Divider(),
+                    NonEditableDetailsListTile(
+                      title: AppLocalizations.of(context)!.date,
+                      icon: Icons.calendar_month,
+                      value: widget.transaction!.date.formatEDMY(),
+                    ),
+                  ] else ...[
+                    LabelListTile(noteController),
+                    const Divider(),
+                    if (selectedType != TransactionType.transfer) ...[
+                      DetailsListTile(
+                        title: AppLocalizations.of(context)!.account,
+                        icon: Icons.account_balance_wallet,
+                        value: ref.watch(selectedBankAccountProvider)?.name,
+                        callback: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          showModalBottomSheet(
+                            context: context,
+                            clipBehavior: Clip.antiAliasWithSaveLayer,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.only(
+                                topLeft: Radius.circular(Sizes.borderRadius),
+                                topRight: Radius.circular(Sizes.borderRadius),
+                              ),
+                            ),
+                            builder: (_) => DraggableScrollableSheet(
+                              expand: false,
+                              minChildSize: 0.5,
+                              initialChildSize: 0.7,
+                              maxChildSize: 0.9,
+                              builder: (_, controller) =>
+                                  AccountSelector(scrollController: controller),
+                            ),
+                          );
+                        },
+                      ),
+                      const Divider(),
+                      DetailsListTile(
+                        title: AppLocalizations.of(context)!.category,
+                        icon: Icons.list_alt,
+                        value: ref.watch(selectedCategoryProvider)?.name,
+                        callback: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          showModalBottomSheet(
+                            context: context,
+                            clipBehavior: Clip.antiAliasWithSaveLayer,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.only(
+                                topLeft: Radius.circular(Sizes.borderRadius),
+                                topRight: Radius.circular(Sizes.borderRadius),
+                              ),
+                            ),
+                            builder: (_) => DraggableScrollableSheet(
+                              expand: false,
+                              minChildSize: 0.5,
+                              initialChildSize: 0.7,
+                              maxChildSize: 0.9,
+                              builder: (_, controller) => CategorySelector(
+                                scrollController: controller,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const Divider(),
+                    ],
                     DetailsListTile(
-                      title: AppLocalizations.of(context)!.category,
-                      icon: Icons.list_alt,
-                      value: ref.watch(selectedCategoryProvider)?.name,
-                      callback: () {
+                      title: AppLocalizations.of(context)!.date,
+                      icon: Icons.calendar_month,
+                      value: ref.watch(selectedDateProvider).formatEDMY(),
+                      callback: () async {
                         FocusManager.instance.primaryFocus?.unfocus();
-                        showModalBottomSheet(
-                          context: context,
-                          clipBehavior: Clip.antiAliasWithSaveLayer,
-                          isScrollControlled: true,
-                          useSafeArea: true,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.only(
-                              topLeft: Radius.circular(Sizes.borderRadius),
-                              topRight: Radius.circular(Sizes.borderRadius),
+                        if (Platform.isIOS) {
+                          showCupertinoModalPopup(
+                            context: context,
+                            builder: (_) => Container(
+                              height: 300,
+                              color: CupertinoDynamicColor.resolve(
+                                CupertinoColors.secondarySystemBackground,
+                                context,
+                              ),
+                              child: CupertinoDatePicker(
+                                initialDateTime: ref.watch(
+                                  selectedDateProvider,
+                                ),
+                                minimumYear: 2015,
+                                maximumYear: 2050,
+                                mode: CupertinoDatePickerMode.date,
+                                onDateTimeChanged: (date) => ref
+                                    .read(selectedDateProvider.notifier)
+                                    .setDate(date),
+                              ),
                             ),
-                          ),
-                          builder: (_) => DraggableScrollableSheet(
-                            expand: false,
-                            minChildSize: 0.5,
-                            initialChildSize: 0.7,
-                            maxChildSize: 0.9,
-                            builder: (_, controller) =>
-                                CategorySelector(scrollController: controller),
-                          ),
-                        );
+                          );
+                        } else if (Platform.isAndroid) {
+                          final DateTime? pickedDate = await showDatePicker(
+                            context: context,
+                            initialDate: ref.watch(selectedDateProvider),
+                            firstDate: DateTime(2015),
+                            lastDate: DateTime(2050),
+                          );
+                          if (pickedDate != null) {
+                            ref
+                                .read(selectedDateProvider.notifier)
+                                .setDate(pickedDate);
+                          }
+                        }
                       },
                     ),
-                    const Divider(),
+                    RecurrenceListTile(
+                      recurrencyEditingPermitted: recurrencyEditingPermitted,
+                      selectedTransaction: widget.transaction,
+                    ),
                   ],
-                  DetailsListTile(
-                    title: AppLocalizations.of(context)!.date,
-                    icon: Icons.calendar_month,
-                    value: ref.watch(selectedDateProvider).formatEDMY(),
-                    callback: () async {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      if (Platform.isIOS) {
-                        showCupertinoModalPopup(
-                          context: context,
-                          builder: (_) => Container(
-                            height: 300,
-                            color: CupertinoDynamicColor.resolve(
-                              CupertinoColors.secondarySystemBackground,
-                              context,
-                            ),
-                            child: CupertinoDatePicker(
-                              initialDateTime: ref.watch(selectedDateProvider),
-                              minimumYear: 2015,
-                              maximumYear: 2050,
-                              mode: CupertinoDatePickerMode.date,
-                              onDateTimeChanged: (date) => ref
-                                  .read(selectedDateProvider.notifier)
-                                  .setDate(date),
-                            ),
-                          ),
-                        );
-                      } else if (Platform.isAndroid) {
-                        final DateTime? pickedDate = await showDatePicker(
-                          context: context,
-                          initialDate: ref.watch(selectedDateProvider),
-                          firstDate: DateTime(2015),
-                          lastDate: DateTime(2050),
-                        );
-                        if (pickedDate != null) {
-                          ref
-                              .read(selectedDateProvider.notifier)
-                              .setDate(pickedDate);
-                        }
-                      }
-                    },
-                  ),
-                  RecurrenceListTile(
-                    recurrencyEditingPermitted: recurrencyEditingPermitted,
-                    selectedTransaction: widget.transaction,
-                  ),
                 ],
               ),
             ),

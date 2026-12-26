@@ -13,9 +13,14 @@ import 'account_selector.dart';
 import 'type_tab.dart';
 
 class AmountSection extends ConsumerStatefulWidget {
-  const AmountSection(this.amountController, {super.key});
+  const AmountSection(
+    this.amountController, {
+    this.typeEditingPermitted = true,
+    super.key,
+  });
 
   final TextEditingController amountController;
+  final bool typeEditingPermitted;
 
   @override
   ConsumerState<AmountSection> createState() => _AmountSectionState();
@@ -57,21 +62,23 @@ class _AmountSectionState extends ConsumerState<AmountSection> {
             padding: const EdgeInsets.symmetric(horizontal: Sizes.xxs * 0.5),
             child: ToggleButtons(
               direction: Axis.horizontal,
-              onPressed: (int index) {
-                List<bool> newSelection = [];
-                for (TransactionType type in trsncTypeList) {
-                  if (type == trsncTypeList[index]) {
-                    newSelection.add(true);
-                    ref
-                        .read(selectedTransactionTypeProvider.notifier)
-                        .setType(type);
-                  } else {
-                    newSelection.add(false);
-                  }
-                }
-                ref.invalidate(bankAccountTransferProvider);
-                setState(() => _typeToggleState = newSelection);
-              },
+              onPressed: widget.typeEditingPermitted
+                  ? (int index) {
+                      List<bool> newSelection = [];
+                      for (TransactionType type in trsncTypeList) {
+                        if (type == trsncTypeList[index]) {
+                          newSelection.add(true);
+                          ref
+                              .read(selectedTransactionTypeProvider.notifier)
+                              .setType(type);
+                        } else {
+                          newSelection.add(false);
+                        }
+                      }
+                      ref.invalidate(bankAccountTransferProvider);
+                      setState(() => _typeToggleState = newSelection);
+                    }
+                  : null,
               borderRadius: BorderRadius.circular(Sizes.borderRadiusSmall),
               renderBorder: false,
               selectedColor: Colors.transparent,

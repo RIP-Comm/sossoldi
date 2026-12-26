@@ -19,6 +19,7 @@ import '../../model/transaction.dart';
 import '../backup/sossoldi_csv_reader.dart';
 import '../banking/lifecycle/banking_backup_policy.dart';
 import 'migration_manager.dart';
+import 'migrations/0009_add_transaction_reconciliation.dart';
 
 part 'sossoldi_database.g.dart';
 
@@ -168,6 +169,13 @@ class SossoldiDatabase {
           results[table] = true;
         }
         if (rejected.isNotEmpty) throw CsvImportException(rejected);
+        // Backups made before the reconciliation column was added
+        final transactions = data[transactionTable] ?? const <CsvImportRow>[];
+        if (!transactions.any(
+          (row) => row.values.containsKey(TransactionFields.reconciliation),
+        )) {
+          await AddTransactionReconciliation.markReconciliations(txn);
+        }
       });
     } catch (e) {
       dev.log('Error during import: $e');

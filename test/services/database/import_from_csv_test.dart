@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:csv/csv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sossoldi/model/bank_account.dart';
 import 'package:sossoldi/model/recurring_transaction.dart';
@@ -106,4 +107,43 @@ void main() {
     expect(await db.query(recurringTransactionTable, orderBy: 'id'), before);
     expect(await count(transactionTable), transactionCount);
   });
+
+  test(
+    'CSV import restores reconciliations from old and new backups',
+    () async {
+      Future<int> insert(String note, {bool reconciliation = false}) =>
+          db.insert(
+            transactionTable,
+            Transaction(
+              date: DateTime(2026),
+              amount: 10,
+              type: TransactionType.income,
+              note: note,
+              idBankAccount: 70, // Revolut
+              recurring: false,
+              reconciliation: reconciliation,
+            ).toJson(),
+          );
+      final id = await insert('Reconciliation', reconciliation: true);
+      await insert('Refund');
+
+      final backup = await sossoldiDatabase.exportToCSV();
+      final rows = const CsvToListConverter(
+        shouldParseNumbers: false,
+      ).convert(backup);
+      final column = rows.first.indexOf(TransactionFields.reconciliation);
+      final oldBackup = const ListToCsvConverter().convert([
+        for (final row in rows) [...row]..removeAt(column),
+      ]);
+
+      for (final content in [backup, oldBackup]) {
+        await sossoldiDatabase.importFromCSV(await writeCsv(content));
+        final marked = await db.query(
+          transactionTable,
+          where: '${TransactionFields.reconciliation} = 1',
+        );
+        expect(marked.map((row) => row[TransactionFields.id]), [id]);
+      }
+    },
+  );
 }

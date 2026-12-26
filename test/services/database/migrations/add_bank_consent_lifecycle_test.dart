@@ -29,7 +29,7 @@ void main() {
   });
 
   test('v8 schema namespaces sessions by provider', () async {
-    expect(manager.latestVersion, 8);
+    expect(manager.latestVersion, 9);
     final database = await databaseFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
