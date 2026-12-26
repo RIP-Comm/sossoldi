@@ -20,6 +20,14 @@ class SelectedTransactionType extends _$SelectedTransactionType {
   TransactionType build() => TransactionType.expense;
 
   void setType(TransactionType type) => state = type;
+
+  /// Sets the type for a page that is about to open. Nothing listens to the
+  /// provider until then, so it has to be kept alive or the type is lost.
+  void setTypeForNextPage(TransactionType type) {
+    final link = ref.keepAlive();
+    ref.onAddListener(link.close);
+    state = type;
+  }
 }
 
 @riverpod
@@ -227,6 +235,7 @@ class TransactionsNotifier extends _$TransactionsNotifier {
     BankAccount? account,
     DateTime? date,
     TransactionType? type,
+    bool reconciliation = false,
   }) async {
     state = const AsyncLoading();
 
@@ -247,6 +256,7 @@ class TransactionsNotifier extends _$TransactionsNotifier {
       recurring: account != null
           ? false
           : ref.read(selectedRecurringPayProvider),
+      reconciliation: reconciliation,
     );
 
     state = await AsyncValue.guard(() async {
@@ -285,17 +295,20 @@ class TransactionsNotifier extends _$TransactionsNotifier {
     final bankAccountTransfer = ref.read(bankAccountTransferProvider);
     final category = ref.read(selectedCategoryProvider);
 
-    Transaction transactionCopy = transaction.copy(
-      date: date,
-      amount: amount,
-      type: type,
-      note: label,
-      idBankAccount: bankAccount.id!,
-      idBankAccountTransfer: bankAccountTransfer?.id,
-      idCategory: category?.id,
-      idRecurringTransaction: recurringTransactionId,
-      recurring: recurringTransactionId != null ? true : false,
-    );
+    Transaction transactionCopy = transaction.reconciliation
+        // Only the amount of a reconciliation can be changed
+        ? transaction.copy(amount: amount)
+        : transaction.copy(
+            date: date,
+            amount: amount,
+            type: type,
+            note: label,
+            idBankAccount: bankAccount.id!,
+            idBankAccountTransfer: bankAccountTransfer?.id,
+            idCategory: category?.id,
+            idRecurringTransaction: recurringTransactionId,
+            recurring: recurringTransactionId != null ? true : false,
+          );
 
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
@@ -330,7 +343,9 @@ class TransactionsNotifier extends _$TransactionsNotifier {
                 (element) => element.id == transaction.idBankAccountTransfer,
               )
         : null;
-    ref.read(selectedTransactionTypeProvider.notifier).state = transaction.type;
+    ref
+        .read(selectedTransactionTypeProvider.notifier)
+        .setTypeForNextPage(transaction.type);
     ref.read(selectedDateProvider.notifier).state = transaction.date;
   }
 

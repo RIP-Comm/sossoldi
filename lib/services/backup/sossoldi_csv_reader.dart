@@ -337,7 +337,10 @@ class SossoldiCsvReader {
       BankAccountFields.mainAccount,
       BankAccountFields.countNetWorth,
     },
-    transactionTable: {TransactionFields.recurring},
+    transactionTable: {
+      TransactionFields.recurring,
+      TransactionFields.reconciliation,
+    },
     budgetTable: {BudgetFields.active},
     currencyTable: {CurrencyFields.mainCurrency},
   };

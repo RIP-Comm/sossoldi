@@ -165,6 +165,7 @@ class Accounts extends _$Accounts {
                 ? TransactionType.income
                 : TransactionType.expense,
             date: DateTime.now(),
+            reconciliation: true,
           );
     }
   }

@@ -23,6 +23,7 @@ class TransactionFields extends BaseEntityFields {
   static String bankAccountTransferName = 'bankAccountTransferName';
   static String recurring = 'recurring';
   static String idRecurringTransaction = 'idRecurringTransaction';
+  static String reconciliation = 'reconciliation';
   static String createdAt = BaseEntityFields.getCreatedAt;
   static String updatedAt = BaseEntityFields.getUpdatedAt;
 
@@ -37,6 +38,7 @@ class TransactionFields extends BaseEntityFields {
     idBankAccountTransfer,
     recurring,
     idRecurringTransaction,
+    reconciliation,
     BaseEntityFields.createdAt,
     BaseEntityFields.updatedAt,
   ];
@@ -103,6 +105,7 @@ class Transaction extends BaseEntity {
   final String? bankAccountTransferName;
   final bool recurring;
   final int? idRecurringTransaction;
+  final bool reconciliation;
 
   const Transaction({
     super.id,
@@ -121,6 +124,7 @@ class Transaction extends BaseEntity {
     this.bankAccountTransferName,
     required this.recurring,
     this.idRecurringTransaction,
+    this.reconciliation = false,
     super.createdAt,
     super.updatedAt,
   });
@@ -136,6 +140,7 @@ class Transaction extends BaseEntity {
     int? idBankAccountTransfer,
     bool? recurring,
     int? idRecurringTransaction,
+    bool? reconciliation,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => Transaction(
@@ -150,6 +155,7 @@ class Transaction extends BaseEntity {
     recurring: recurring ?? this.recurring,
     idRecurringTransaction:
         idRecurringTransaction ?? this.idRecurringTransaction,
+    reconciliation: reconciliation ?? this.reconciliation,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -175,6 +181,7 @@ class Transaction extends BaseEntity {
       recurring: json[TransactionFields.recurring] == 1,
       idRecurringTransaction:
           json[TransactionFields.idRecurringTransaction] as int?,
+      reconciliation: json[TransactionFields.reconciliation] == 1,
       createdAt: DateTime.parse(json[BaseEntityFields.createdAt] as String),
       updatedAt: DateTime.parse(json[BaseEntityFields.updatedAt] as String),
     );
@@ -196,6 +203,7 @@ class Transaction extends BaseEntity {
       TransactionFields.idBankAccountTransfer: idBankAccountTransfer,
       TransactionFields.recurring: recurring ? 1 : 0,
       TransactionFields.idRecurringTransaction: idRecurringTransaction,
+      TransactionFields.reconciliation: reconciliation ? 1 : 0,
       BaseEntityFields.createdAt: createdAtDate,
       BaseEntityFields.updatedAt: DateTime.now().toIso8601String(),
     };
