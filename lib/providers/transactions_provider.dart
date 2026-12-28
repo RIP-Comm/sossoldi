@@ -1,7 +1,9 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../model/bank_account.dart';
+import '../model/category_transaction.dart';
 import '../model/recurring_transaction.dart';
 import '../model/transaction.dart';
 import '../services/database/repositories/transactions_repository.dart';
@@ -14,7 +16,7 @@ import 'statistics_provider.dart';
 
 part 'transactions_provider.g.dart';
 
-@riverpod
+@Riverpod(keepAlive: true)
 class SelectedTransactionType extends _$SelectedTransactionType {
   @override
   TransactionType build() => TransactionType.expense;
@@ -307,31 +309,29 @@ class TransactionsNotifier extends _$TransactionsNotifier {
   }
 
   Future<void> transactionSelect(Transaction transaction) async {
-    ref.read(selectedRecurringPayProvider.notifier).state =
-        transaction.recurring;
-    if (transaction.type != TransactionType.transfer &&
-        transaction.idCategory != null) {
-      ref.read(selectedCategoryProvider.notifier).state = ref
-          .read(categoriesProvider)
-          .value!
-          .firstWhere((element) => element.id == transaction.idCategory!);
-    }
-    ref.read(selectedBankAccountProvider.notifier).state = ref
-        .read(accountsProvider)
-        .value!
-        .firstWhere((element) => element.id == transaction.idBankAccount);
-    ref
-        .read(bankAccountTransferProvider.notifier)
-        .state = transaction.type == TransactionType.transfer
-        ? ref
-              .read(accountsProvider)
-              .value!
-              .firstWhere(
-                (element) => element.id == transaction.idBankAccountTransfer,
-              )
-        : null;
     ref.read(selectedTransactionTypeProvider.notifier).state = transaction.type;
     ref.read(selectedDateProvider.notifier).state = transaction.date;
+    ref.read(selectedRecurringPayProvider.notifier).state =
+        transaction.recurring;
+
+    final categories = ref.read(categoriesProvider).value ?? [];
+    final accounts = ref.read(accountsProvider).value ?? [];
+    ref.read(selectedBankAccountProvider.notifier).state = accounts
+        .firstWhereOrNull((a) => a.id == transaction.idBankAccount);
+
+    CategoryTransaction? category;
+    BankAccount? transferAccount;
+    if (transaction.type == TransactionType.transfer) {
+      transferAccount = accounts.firstWhereOrNull(
+        (a) => a.id == transaction.idBankAccountTransfer,
+      );
+    } else {
+      category = categories.firstWhereOrNull(
+        (c) => c.id == transaction.idCategory,
+      );
+    }
+    ref.read(selectedCategoryProvider.notifier).state = category;
+    ref.read(bankAccountTransferProvider.notifier).state = transferAccount;
   }
 
   Future<void> delete(int transactionId) async {
