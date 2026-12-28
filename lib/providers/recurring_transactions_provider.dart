@@ -41,6 +41,7 @@ class RecurringTransactionsNotifier extends _$RecurringTransactionsNotifier {
   ) async {
     state = const AsyncLoading();
 
+    final now = DateTime.now();
     final date = ref.read(selectedDateProvider);
     final toDate = ref.read(endDateProvider);
     final bankAccount = ref.read(selectedBankAccountProvider)!;
@@ -56,8 +57,8 @@ class RecurringTransactionsNotifier extends _$RecurringTransactionsNotifier {
       idBankAccount: bankAccount.id!,
       idCategory: category!.id!,
       recurrency: recurrency,
-      createdAt: date,
-      updatedAt: date,
+      createdAt: now,
+      updatedAt: now,
       lastInsertion: date,
     );
 
@@ -70,8 +71,7 @@ class RecurringTransactionsNotifier extends _$RecurringTransactionsNotifier {
           .insert(transaction);
 
       // check if fromDate is today, and add the first recurrence of the transaction
-      DateTime now = DateTime.now();
-
+      // (when it is in the future, the daily check adds it on that day)
       if (date.year == now.year &&
           date.month == now.month &&
           date.day == now.day) {

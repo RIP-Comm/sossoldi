@@ -140,6 +140,7 @@ class RecurringTransactionRepository {
 
     for (var transaction in transactions) {
       DateTime lastTransactionDate;
+      bool addStartDate = false;
 
       try {
         lastTransactionDate = await _getLastRecurringTransactionInsertion(
@@ -147,6 +148,7 @@ class RecurringTransactionRepository {
         );
       } catch (e) {
         lastTransactionDate = transaction.fromDate;
+        addStartDate = _startedAfterCreation(transaction);
       }
 
       String entity = transaction.recurrency.entity;
@@ -162,12 +164,25 @@ class RecurringTransactionRepository {
           lastTransactionDate,
           transaction,
           entityAmt,
+          addStartDate: addStartDate,
         );
       } catch (e) {
         dev.log('$e');
       }
     }
   }
+
+  /// Whether the start date was still ahead when [transaction] was created and
+  /// has been reached since. Its first occurrence is then up to the daily check.
+  bool _startedAfterCreation(RecurringTransaction transaction) {
+    final createdAt = transaction.createdAt;
+    if (createdAt == null) return false;
+
+    final start = _dayOf(transaction.fromDate);
+    return _dayOf(createdAt).isBefore(start) && !start.isAfter(DateTime.now());
+  }
+
+  DateTime _dayOf(DateTime date) => DateTime(date.year, date.month, date.day);
 
   Future<DateTime> _getLastRecurringTransactionInsertion(int tid) async {
     if (tid == 0) {
@@ -195,8 +210,9 @@ class RecurringTransactionRepository {
     String scope,
     DateTime lastTransactionDate,
     RecurringTransaction transaction,
-    int amount,
-  ) async {
+    int amount, {
+    bool addStartDate = false,
+  }) async {
     if (amount == 0) {
       throw Exception('No amount provided for entity "$scope"');
     }
@@ -205,6 +221,12 @@ class RecurringTransactionRepository {
 
     // create a list to store the months
     List<DateTime> transactions2Add = [];
+
+    // the periods below start one interval after the start date
+    final startDate = _dayOf(transaction.fromDate);
+    if (addStartDate && (transaction.toDate?.isAfter(startDate) ?? true)) {
+      transactions2Add.add(startDate);
+    }
 
     // calculate the number of periods between the current date and the last transaction insertion
     int periods;
